@@ -231,7 +231,11 @@ function repartirAtrasado(rec, atrasos, campo) {
   partes[partes.length - 1].monto += resto;
   return partes;
 }
-const pagoDeTarjeta = t => pagos().find(q => q.tipo === 'pago_tarjeta' && q.tarjetaId === t);
+// El pago mensual de una tarjeta: nunca tiene cuotas, y si hubiera más de uno gana el que tiene estados de cuenta
+function pagoDeTarjeta(t) {
+  const qs = pagos().filter(q => q.tipo === 'pago_tarjeta' && q.tarjetaId === t && !q.cuotasTotal);
+  return qs.find(q => Object.keys(q.estados || {}).length) || qs[0];
+}
 const esCargoTarjeta = p => p.tipo === 'gasto' && p.medio === 'credito' && !!nombreTarjeta(p.tarjetaId);
 // Cuotas y cargos que se pagan junto con la tarjeta: no se suman aparte para no contarlos dos veces
 const enTarjeta = p => esCargoTarjeta(p) && !!pagoDeTarjeta(p.tarjetaId);
@@ -495,8 +499,13 @@ async function verificarCodigo(code) {
   await entrar();
   if (nuevo) toast('Doble autenticación activada ✔', null, 4000);
 }
+// Un pago de tarjeta no tiene cuotas: si alguno quedó así, es una compra en cuotas guardada con el tipo equivocado
+async function repararDatos() {
+  for (const p of pagos().filter(x => x.tipo === 'pago_tarjeta' && x.cuotasTotal > 0)) await saveRec({ ...p, tipo: 'gasto', medio: 'credito', categoria: p.categoria || 'Compras' });
+}
 async function entrar() {
   await loadItems();
+  await repararDatos();
   if (!tpls().length && !(await DB.get('meta', 'lastSync'))) {
     await sync(); // trae datos existentes antes de crear atajos de ejemplo
     if (!tpls().length) {
@@ -1189,9 +1198,9 @@ function pagoFormHTML(r) {
     <label>Día de vencimiento (1 a 31)<input name="dia" type="number" min="1" max="31" step="1" inputmode="numeric" required value="${esc(r.dia || '')}" placeholder="Ej: 5"></label>
     <div class="seg">${Object.entries(tipos).map(([k, v]) => `<label><input type="radio" name="tipo" value="${k}" ${k === tipo ? 'checked' : ''}><span>${v}</span></label>`).join('')}</div>
     <label>Monto (vacío si cambia cada mes)<input name="monto" class="big" inputmode="numeric" value="${r.monto ? fmtNum(r.monto) : ''}" placeholder="$0"></label>
-    <div class="two"><label>Cuota de este mes<input name="cuotaProx" inputmode="numeric" value="${r.cuotasTotal ? cuotaDelMes(r, S.mes) : ''}" placeholder="Opcional"></label>
+    <div data-show="gasto transferencia"><div class="two"><label>Cuota de este mes<input name="cuotaProx" inputmode="numeric" value="${r.cuotasTotal ? cuotaDelMes(r, S.mes) : ''}" placeholder="Opcional"></label>
       <label>Total de cuotas<input name="cuotaTotal" inputmode="numeric" value="${r.cuotasTotal || ''}" placeholder="Opcional"></label></div>
-    <p class="mut small">Usa las cuotas si este pago tiene fin, como una compra en 12 cuotas. La cuota avanza sola cada mes.</p>
+    <p class="mut small">Usa las cuotas si este pago tiene fin, como una compra en 12 cuotas. La cuota avanza sola cada mes.</p></div>
     <div data-show="gasto"><label>Categoría<input name="categoria" list="dl-cat" value="${esc(r.categoria || '')}" placeholder="Ej: Cuentas"></label>
       <div class="seg">${Object.entries(MEDIOS).map(([k, v]) => `<label><input type="radio" name="medio" value="${k}" ${k === medio ? 'checked' : ''}><span>${v}</span></label>`).join('')}</div></div>
     ${tarjetaCampo(r)}
@@ -1216,7 +1225,7 @@ async function guardarPago(f) {
   if (prev?.estados) rec.estados = prev.estados;
   if (prev?.divs) rec.divs = prev.divs;
   if (prev?.divMes) rec.divMes = prev.divMes;
-  const cTotal = parseMonto(g('cuotaTotal')), cProx = parseMonto(g('cuotaProx')) || 1;
+  const cTotal = tipo === 'pago_tarjeta' ? 0 : parseMonto(g('cuotaTotal')), cProx = parseMonto(g('cuotaProx')) || 1;
   if (cTotal) {
     if (cProx > cTotal) throw new Error('La cuota de este mes no puede ser mayor que el total');
     const previas = cProx - 1 - difMes(rec.desde, S.mes);
@@ -1228,6 +1237,8 @@ async function guardarPago(f) {
   if (g('nota')) rec.nota = g('nota');
   const tarjetaId = await resolverTarjeta(f, tipo);
   if (tarjetaId) rec.tarjetaId = tarjetaId;
+  const otro = tipo === 'pago_tarjeta' && tarjetaId && pagoDeTarjeta(tarjetaId);
+  if (otro && otro.id !== id) throw new Error(`Esta tarjeta ya tiene su pago mensual ("${otro.nombre}"). Si es una compra, elige Gasto.`);
   await saveRec(rec); S.pagosVista = esPagoTC(rec) ? 'tarjetas' : 'recurrentes'; closeSheet(); renderMain(); toast('Pago recurrente guardado');
 }
 async function pagarPago(id) {
