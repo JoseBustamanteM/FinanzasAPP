@@ -208,3 +208,18 @@ input.big{font-size:30px;font-weight:800;padding:14px;text-align:center}
 .fila-pp .am{font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
 .fila-pp.aviso .tx b{color:var(--bad)}
 .fila-pp.aviso .tx small{color:var(--mut)}
+
+/* Formulario "+": primero qué hiciste, después los datos */
+.opcion{display:flex;align-items:center;gap:14px;width:100%;text-align:left;background:var(--card2);border-radius:var(--r2);padding:14px;margin-top:10px;min-height:64px}
+.opcion .ic{font-size:24px;width:44px;height:44px;border-radius:12px;background:var(--card);display:grid;place-items:center;flex:none}
+.opcion b{display:block;font-size:17px}
+.opcion small{display:block;color:var(--mut);font-size:13px;margin-top:2px}
+.opcion:active{background:var(--line)}
+.form-cab{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+.form-cab .link{margin:0;padding:6px 0}
+.lbl{font-size:14px;color:var(--mut);margin:14px 0 6px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.chip{background:var(--card2);border:1px solid var(--line);border-radius:999px;padding:9px 14px;font-size:14px;font-weight:600;min-height:40px}
+.chip.on{background:var(--tint);border-color:var(--acc);color:var(--tint-tx)}
+.chip-input{width:84px;border-radius:999px;padding:9px 14px;font-size:14px;min-height:40px;text-align:center}
+.chip-input.on{border-color:var(--acc)}

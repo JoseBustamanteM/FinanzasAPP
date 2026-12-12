@@ -126,9 +126,9 @@ function mesFacturacion(tarjetaId, fecha) {
   const k = q && Object.keys(q.estados || {}).sort().reverse().find(cierreDe);
   if (k) {
     const c = cierreDe(k), diaC = +c.slice(8, 10), salto = Math.max(0, difMes(c.slice(0, 7), k));
-    return { mes: shiftMes(mesCompra, salto + (dia > diaC ? 1 : 0)), como: `Estimado con tu último estado de cuenta: la tarjeta factura cerca del día ${diaC} y se paga ${salto === 0 ? 'ese mismo mes' : salto === 1 ? 'al mes siguiente' : `${salto} meses después`}. Si la compra quedó en otro mes, cámbialo; al importar el estado de cuenta se corrige solo.` };
+    return { mes: shiftMes(mesCompra, salto + (dia > diaC ? 1 : 0)), como: `Según tu último estado de cuenta: la tarjeta cierra cerca del día ${diaC}. Al importar el próximo se corrige solo.` };
   }
-  return { mes: shiftMes(mesCompra, 1), como: `Estimado: el mes siguiente a la compra. Cuando importes un estado de cuenta${q ? ' de esta tarjeta' : ''}, la app aprende su fecha de facturación y lo calcula mejor.` };
+  return { mes: shiftMes(mesCompra, 1), como: 'Estimado: el mes siguiente a la compra. Al importar un estado de cuenta de esta tarjeta se calcula mejor.' };
 }
 const opcionesMes = (centro, sel) => [-2, -1, 0, 1, 2].map(d => shiftMes(centro, d)).map(v => `<option value="${v}" ${v === sel ? 'selected' : ''}>${mesLabel(v)}</option>`).join('');
 
@@ -1133,9 +1133,22 @@ function rowHTML(m) {
 }
 
 // ---------- Formulario de movimiento / atajo
+// La tarjeta con más compras y cuotas: es la que se propone en una compra nueva
+function tarjetaMasUsada() {
+  const n = {};
+  for (const x of S.items.values()) if ((x.kind === 'mov' || x.kind === 'pag') && x.medio === 'credito' && nombreTarjeta(x.tarjetaId)) n[x.tarjetaId] = (n[x.tarjetaId] || 0) + 1;
+  return Object.keys(n).sort((a, b) => n[b] - n[a])[0] || tarjetas()[0]?.id || '';
+}
+// Las categorías más usadas de un tipo, para elegirlas con un toque
+function categoriasFrecuentes(tipo) {
+  const n = {};
+  for (const x of S.items.values()) if ((x.kind === 'mov' || x.kind === 'pag') && x.tipo === tipo && x.categoria && !x.reembolso) n[x.categoria] = (n[x.categoria] || 0) + 1;
+  const base = tipo === 'ingreso' ? ['Sueldo', 'Otros'] : ['Comida', 'Supermercado', 'Bencina', 'Compras', 'Cuentas', 'Salud'];
+  return [...new Set([...Object.keys(n).sort((a, b) => n[b] - n[a]), ...base])].filter(c => c !== 'Saldo anterior y ajustes' && c !== 'Deudas').slice(0, 6);
+}
 function tarjetaCampo(r) {
   const ts = tarjetas();
-  const sel = nombreTarjeta(r.tarjetaId) ? r.tarjetaId : (!r.id && ts.length === 1 ? ts[0].id : '');
+  const sel = nombreTarjeta(r.tarjetaId) ? r.tarjetaId : (!r.id ? tarjetaMasUsada() : '');
   return `<div data-tarjeta><label>Tarjeta<select name="tarjetaId">
       <option value="">Sin especificar</option>
       ${ts.map(t => `<option value="${esc(t.id)}" ${t.id === sel ? 'selected' : ''}>${esc(t.nombre)}</option>`).join('')}
@@ -1148,293 +1161,86 @@ function formHTML(r, isTpl) {
   const cats = [...new Set([...CATEGORIAS, ...movs().map(x => x.categoria).filter(Boolean)])];
   const pers = [...new Set(movs().map(x => x.persona).filter(Boolean))];
   const mesFact = r.factMes || (r.id && r.fecha ? r.fecha.slice(0, 7) : S.mes);
-  return `<form id="f-mov" data-tpl="${isTpl ? 1 : 0}" data-id="${esc(r.id || '')}" data-pago-id="${esc(r.pagoId || '')}" data-pago-mes="${esc(r.pagoMes || '')}" data-persona="${esc(r.personaId || '')}" data-deuda="${r.pagoDeuda ? 1 : ''}" data-deuda-mes="${esc(r.deudaMes || r.reembolsoMes || '')}" autocomplete="off">
-    <h2>${isTpl ? (r.id ? 'Editar atajo' : 'Nuevo atajo') : (r.id ? 'Editar movimiento' : r.pagoId || r.pagoDeuda ? 'Pagar' : r.reembolso || r.reembolsoMes ? 'Te pagó' : 'Nuevo movimiento')}</h2>
+  // Un "+" nuevo parte preguntando qué hiciste; editar, pagar o una compra con tarjeta van directo a los datos
+  const nuevo = !isTpl && !r.id && !r.pagoId && !r.pagoDeuda && !r.personaId;
+  const paso1 = nuevo && !r.tipo;
+  const verTipo = isTpl || !!r.id;
+  const titulo = isTpl ? (r.id ? 'Editar atajo' : 'Nuevo atajo') : r.id ? 'Editar movimiento' : r.pagoId || r.pagoDeuda ? 'Pagar' : r.reembolso || r.reembolsoMes ? 'Te pagó' : '';
+  const chips = t => `<div class="chips" data-show="${t}">${categoriasFrecuentes(t).map(c => `<button type="button" class="chip" data-act="chip-cat" data-v="${esc(c)}">${esc(c)}</button>`).join('')}</div>`;
+  const opcion = (t, ic, b, sm) => `<button type="button" class="opcion" data-act="elegir-tipo" data-tipo="${t}"><span class="ic" aria-hidden="true">${ic}</span><span><b>${b}</b><small>${sm}</small></span></button>`;
+  return `<form id="f-mov" data-tpl="${isTpl ? 1 : 0}" data-id="${esc(r.id || '')}" data-nuevo="${nuevo ? 1 : ''}" data-pago-id="${esc(r.pagoId || '')}" data-pago-mes="${esc(r.pagoMes || '')}" data-persona="${esc(r.personaId || '')}" data-deuda="${r.pagoDeuda ? 1 : ''}" data-deuda-mes="${esc(r.deudaMes || r.reembolsoMes || '')}" autocomplete="off">
+    ${paso1 ? `<div data-paso1>
+      <h2>¿Qué hiciste?</h2>
+      ${opcion('gasto', '🛍️', 'Compré algo', 'Con débito, tarjeta de crédito o efectivo')}
+      ${opcion('ingreso', '💰', 'Me pagaron', 'Sueldo, una venta, un reembolso')}
+      ${opcion('transferencia', '↗️', 'Le pasé plata a alguien', 'Una transferencia a otra persona')}
+      <button type="button" class="opcion" data-act="foto-elegir"><span class="ic" aria-hidden="true">📷</span><span><b>Leer foto de una compra</b><small>Una captura del detalle en la app del banco</small></span></button>
+      <div class="acts"><button type="button" class="btn sec" data-act="cerrar">Cancelar</button></div>
+    </div>` : ''}
+    <div data-paso2 ${paso1 ? 'hidden' : ''}>
+    <div class="form-cab"><h2 data-titulo data-fijo="${esc(titulo)}">${esc(titulo || 'Nueva compra')}</h2>${paso1 ? '<button type="button" class="link" data-act="cambiar-tipo">Cambiar</button>' : ''}</div>
     ${isTpl ? `<label>Nombre del atajo<input name="nombre" required maxlength="40" value="${esc(r.nombre || '')}" placeholder="Ej: Bencina, Plata a Juan"></label>` : ''}
-    ${!isTpl && !r.id && !r.pagoId ? `<label class="btn sec foto-btn">📷 Leer foto de la compra<input type="file" id="foto-mov" accept="image/*" hidden></label>
+    <div class="seg" ${verTipo ? '' : 'hidden'}>${Object.entries(TIPOS).filter(([k]) => k !== 'pago_tarjeta' || tipo === 'pago_tarjeta').map(([k, v]) => `<label><input type="radio" name="tipo" value="${k}" ${k === tipo ? 'checked' : ''}><span>${v}</span></label>`).join('')}</div>
+    ${nuevo ? `<div data-show="gasto"><label class="btn sec foto-btn">📷 Leer foto de la compra<input type="file" id="foto-mov" accept="image/*" hidden></label></div>
       <p class="mut small" id="foto-estado" hidden></p>` : ''}
-    <div class="seg">${Object.entries(TIPOS).filter(([k]) => k !== 'pago_tarjeta' || tipo === 'pago_tarjeta').map(([k, v]) => `<label><input type="radio" name="tipo" value="${k}" ${k === tipo ? 'checked' : ''}><span>${v}</span></label>`).join('')}</div>
     <label>Monto${isTpl ? ' (vacío si cambia cada vez)' : ''}<input name="monto" class="big" inputmode="numeric" value="${r.monto ? fmtNum(r.monto) : ''}" placeholder="$0" ${isTpl ? '' : 'required'}></label>
-    <div data-show="gasto ingreso"><label>Categoría<input name="categoria" list="dl-cat" value="${esc(r.categoria || '')}" placeholder="Ej: Comida"></label></div>
-    <div data-show="gasto"><div class="seg">${Object.entries(MEDIOS).map(([k, v]) => `<label><input type="radio" name="medio" value="${k}" ${k === medio ? 'checked' : ''}><span>${v}</span></label>`).join('')}</div></div>
+    <label><span data-show="gasto">¿Qué compraste? (opcional)</span><span data-show="ingreso transferencia pago_tarjeta">Detalle (opcional)</span><input name="nota" maxlength="120" value="${esc(r.nota || '')}" placeholder="Ej: Zapatillas, almuerzo, regalo"></label>
+    <div data-show="transferencia"><label>¿A quién?<input name="persona" list="dl-per" value="${esc(r.persona || '')}" placeholder="Nombre de la persona"></label></div>
+    <div data-show="gasto"><p class="lbl">¿Con qué pagaste?</p><div class="seg">${Object.entries(MEDIOS).map(([k, v]) => `<label><input type="radio" name="medio" value="${k}" ${k === medio ? 'checked' : ''}><span>${v}</span></label>`).join('')}</div></div>
     ${tarjetaCampo(r)}
-    ${isTpl || r.pagoId ? '' : `<div data-fact>${r.id ? '' : `<div class="two"><label>Cuotas<input name="cuotas" inputmode="numeric" placeholder="1"></label>
-      <label>Valor de cada cuota<input name="valorCuota" inputmode="numeric" placeholder="Automático"></label></div>
-      <p class="mut small" data-cuotas-info hidden></p>`}
-      <label><span data-fact-lb>Se paga en el mes</span><select name="factMes">${opcionesMes(mesFact, mesFact)}</select></label>
-      ${r.id ? '' : '<p class="mut small" data-fact-info hidden></p>'}</div>`}
-    <div data-show="transferencia"><label>Persona<input name="persona" list="dl-per" value="${esc(r.persona || '')}" placeholder="¿A quién?"></label></div>
+    ${isTpl || r.pagoId || r.id ? '' : `<div data-cuotas-campo><p class="lbl">¿En cuántas cuotas?</p>
+      <div class="chips">${[[1, 'Sin cuotas'], [3, '3'], [6, '6'], [12, '12']].map(([n, t]) => `<button type="button" class="chip" data-act="chip-cuotas" data-n="${n}">${t}</button>`).join('')}
+        <input name="cuotasOtra" class="chip-input" inputmode="numeric" placeholder="Otra" aria-label="Otro número de cuotas"><input type="hidden" name="cuotas"></div>
+      <div data-valor-cuota hidden><label>Valor de cada cuota<input name="valorCuota" inputmode="numeric" placeholder="Automático"></label></div>
+      <p class="mut small" data-cuotas-info hidden></p></div>`}
+    <div data-show="gasto ingreso"><label>Categoría<input name="categoria" list="dl-cat" value="${esc(r.categoria || '')}" placeholder="Escribe o elige una"></label>
+      ${isTpl ? '' : chips('gasto') + chips('ingreso')}</div>
     ${isTpl ? '' : `<div data-bencina class="two"><label>Litros<input name="litros" inputmode="decimal" value="${r.litros ? String(r.litros).replace('.', ',') : ''}" placeholder="Opcional"></label>
       <label>Kilometraje<input name="km" inputmode="numeric" value="${r.km ? fmtNum(r.km) : ''}" placeholder="Opcional"></label></div>
       <label>Fecha<input type="date" name="fecha" required value="${esc(r.fecha || hoy())}"></label>`}
-    <label>Nota<input name="nota" maxlength="120" value="${esc(r.nota || '')}" placeholder="Opcional"></label>
-    ${!isTpl && !r.id && !r.pagoId ? `<label class="chk" style="margin-top:14px"><input type="checkbox" name="comoAtajo"> Guardar también como atajo</label>
+    ${isTpl || r.pagoId ? '' : `<div data-fact><label><span data-fact-lb>Se cobra en</span><select name="factMes">${opcionesMes(mesFact, mesFact)}</select></label>
+      ${r.id ? '' : '<p class="mut small" data-fact-info hidden></p>'}</div>`}
+    ${nuevo ? `<label class="chk" style="margin-top:14px"><input type="checkbox" name="comoAtajo"> Guardar también como atajo</label>
       <div data-atajo hidden><label>Nombre del atajo<input name="nombreAtajo" maxlength="40" placeholder="Ej: Plata a Juan"></label></div>` : ''}
     <div class="err" id="err"></div>
     <div class="acts"><button type="button" class="btn sec" data-act="cerrar">Cancelar</button><button class="btn">Guardar</button></div>
     ${!isTpl && r.id && r.tipo === 'gasto' && !r.pagoId ? `<button type="button" class="btn sec" data-act="dividir-mov" data-id="${esc(r.id)}">÷ Dividir con otra persona</button>` : ''}
     ${!isTpl && r.id && esCredito(r) && !r.pagoId ? `<button type="button" class="btn sec" data-act="convertir-fijo" data-id="${esc(r.id)}">Convertir en pago fijo</button>` : ''}
     ${r.id ? `<button type="button" class="btn danger" data-act="${isTpl ? 'borrar-atajo' : 'borrar-mov'}" data-id="${esc(r.id)}">${!isTpl && (r.pagoId || r.pagoDeuda || r.reembolso) ? 'Quitar pagado (eliminar este pago)' : 'Eliminar'}</button>` : ''}
+    </div>
     <datalist id="dl-cat">${cats.map(c => `<option value="${esc(c)}">`).join('')}</datalist>
     <datalist id="dl-per">${pers.map(c => `<option value="${esc(c)}">`).join('')}</datalist>
   </form>`;
 }
-function abrirTarjetaForm(r = {}) {
-  openSheet(`<form id="f-tarjeta" data-id="${esc(r.id || '')}" autocomplete="off"><h2>${r.id ? 'Editar tarjeta' : 'Nueva tarjeta'}</h2>
-    <label>Nombre<input name="nombre" required maxlength="40" value="${esc(r.nombre || '')}" placeholder="Ej: CMR Falabella, BCI"></label>
-    <div class="err" id="err"></div>
-    <div class="acts"><button type="button" class="btn sec" data-act="cerrar">Cancelar</button><button class="btn">Guardar</button></div>
-    ${r.id ? `<button type="button" class="btn danger" data-act="borrar-tarjeta" data-id="${esc(r.id)}">Eliminar</button>` : ''}</form>`);
+// Pasa del "¿Qué hiciste?" a los datos del movimiento
+function elegirTipo(f, tipo) {
+  f.querySelector(`input[name=tipo][value=${tipo}]`).checked = true;
+  f.querySelector('[data-paso1]').hidden = true; f.querySelector('[data-paso2]').hidden = false;
+  actualizarForm(f);
 }
-async function guardarTarjeta(f) {
-  const nombre = f.elements.nombre.value.trim(), id = f.dataset.id || undefined;
-  if (!nombre) throw new Error('Escribe el nombre de la tarjeta');
-  if (tarjetas().some(t => t.id !== id && t.nombre.toLowerCase() === nombre.toLowerCase())) throw new Error('Ya tienes una tarjeta con ese nombre');
-  await saveRec({ id, kind: 'tar', nombre }); closeSheet(); renderMain(); toast('Tarjeta guardada');
-}
-function pagoFormHTML(r) {
-  const tipo = r.tipo || 'gasto', medio = r.medio || 'debito';
-  // El pago mensual de una tarjeta se crea desde la tarjeta: aquí solo aparece al editarlo
-  const tipos = { gasto: TIPOS.gasto, transferencia: TIPOS.transferencia, ...(tipo === 'pago_tarjeta' ? { pago_tarjeta: TIPOS.pago_tarjeta } : {}) };
-  const cats = [...new Set([...CATEGORIAS, ...movs().map(x => x.categoria).filter(Boolean)])];
-  return `<form id="f-pago" data-id="${esc(r.id || '')}" autocomplete="off">
-    <h2>${r.tipo === 'pago_tarjeta' ? (r.id ? 'Editar pago de tarjeta' : 'Pago mensual de la tarjeta') : r.id ? 'Editar pago fijo' : 'Nuevo pago fijo'}</h2>
-    <label>Nombre<input name="nombre" required maxlength="40" value="${esc(r.nombre || '')}" placeholder="Ej: Arriendo, luz, colegio"></label>
-    <label>Día de vencimiento (1 a 31)<input name="dia" type="number" min="1" max="31" step="1" inputmode="numeric" required value="${esc(r.dia || '')}" placeholder="Ej: 5"></label>
-    <div class="seg">${Object.entries(tipos).map(([k, v]) => `<label><input type="radio" name="tipo" value="${k}" ${k === tipo ? 'checked' : ''}><span>${v}</span></label>`).join('')}</div>
-    <label>Monto (vacío si cambia cada mes)<input name="monto" class="big" inputmode="numeric" value="${r.monto ? fmtNum(r.monto) : ''}" placeholder="$0"></label>
-    <div data-show="gasto transferencia"><div class="two"><label>Cuota de este mes<input name="cuotaProx" inputmode="numeric" value="${r.cuotasTotal ? cuotaDelMes(r, S.mes) : ''}" placeholder="Opcional"></label>
-      <label>Total de cuotas<input name="cuotaTotal" inputmode="numeric" value="${r.cuotasTotal || ''}" placeholder="Opcional"></label></div>
-    <p class="mut small">Usa las cuotas si este pago tiene fin, como una compra en 12 cuotas. La cuota avanza sola cada mes.</p></div>
-    <div data-show="gasto"><label>Categoría<input name="categoria" list="dl-cat" value="${esc(r.categoria || '')}" placeholder="Ej: Cuentas"></label>
-      <div class="seg">${Object.entries(MEDIOS).map(([k, v]) => `<label><input type="radio" name="medio" value="${k}" ${k === medio ? 'checked' : ''}><span>${v}</span></label>`).join('')}</div></div>
-    ${tarjetaCampo(r)}
-    <div data-show="transferencia"><label>Persona<input name="persona" value="${esc(r.persona || '')}" placeholder="¿A quién?"></label></div>
-    <label>Nota<input name="nota" maxlength="120" value="${esc(r.nota || '')}" placeholder="Opcional"></label>
-    <div class="err" id="err"></div>
-    <div class="acts"><button type="button" class="btn sec" data-act="cerrar">Cancelar</button><button class="btn">Guardar</button></div>
-    ${r.id && r.tipo !== 'pago_tarjeta' ? `<button type="button" class="btn sec" data-act="dividir-pago" data-id="${esc(r.id)}">÷ Dividir con otra persona</button>` : ''}
-    ${r.id ? `<button type="button" class="btn danger" data-act="borrar-pago" data-id="${esc(r.id)}">Eliminar</button>` : ''}
-    <datalist id="dl-cat">${cats.map(c => `<option value="${esc(c)}">`).join('')}</datalist>
-  </form>`;
-}
-function abrirPagoForm(r = {}) { openSheet(pagoFormHTML(r)); actualizarForm($('#f-pago')); }
-async function guardarPago(f) {
-  const g = k => (f.elements[k]?.value ?? '').toString().trim();
-  const id = f.dataset.id || undefined, prev = id ? S.items.get(id) : null;
-  const dia = parseInt(g('dia'), 10);
-  if (!(dia >= 1 && dia <= 31)) throw new Error('El día debe estar entre 1 y 31');
-  const tipo = f.querySelector('input[name=tipo]:checked').value;
-  const mesActual = hoy().slice(0, 7);
-  const rec = { id, kind: 'pag', nombre: g('nombre') || 'Pago', dia, tipo, monto: parseMonto(g('monto')), desde: prev?.desde || (S.mes < mesActual ? S.mes : mesActual) };
-  if (prev?.estados) rec.estados = prev.estados;
-  if (prev?.divs) rec.divs = prev.divs;
-  if (prev?.divMes) rec.divMes = prev.divMes;
-  const cTotal = tipo === 'pago_tarjeta' ? 0 : parseMonto(g('cuotaTotal')), cProx = parseMonto(g('cuotaProx')) || 1;
-  if (cTotal) {
-    if (cProx > cTotal) throw new Error('La cuota de este mes no puede ser mayor que el total');
-    const previas = cProx - 1 - difMes(rec.desde, S.mes);
-    if (previas < 0) rec.desde = S.mes;
-    rec.cuotasTotal = cTotal; rec.cuotasPrevias = previas < 0 ? cProx - 1 : previas;
-  }
-  if (tipo === 'gasto') { rec.categoria = g('categoria') || 'Cuentas'; rec.medio = f.querySelector('input[name=medio]:checked')?.value || 'debito'; }
-  if (tipo === 'transferencia') rec.persona = g('persona');
-  if (g('nota')) rec.nota = g('nota');
-  const tarjetaId = await resolverTarjeta(f, tipo);
-  if (tarjetaId) rec.tarjetaId = tarjetaId;
-  const otro = tipo === 'pago_tarjeta' && tarjetaId && pagoDeTarjeta(tarjetaId);
-  if (otro && otro.id !== id) throw new Error(`Esta tarjeta ya tiene su pago mensual ("${otro.nombre}"). Si es una compra, elige Gasto.`);
-  await saveRec(rec); S.pagosVista = esPagoTC(rec) ? 'tarjetas' : 'recurrentes'; closeSheet(); renderMain(); toast(rec.tipo === 'pago_tarjeta' ? 'Pago de tarjeta guardado' : 'Pago fijo guardado');
-}
-async function pagarPago(id) {
-  const p = S.items.get(id); if (!p) return;
-  const m = S.mes;
-  const saldo = pagoMov(p, m) ? saldoTarjeta(p, m) : 0;
-  if (pagoMov(p, m) && !saldo) { renderMain(); return; }
-  if (p.tipo === 'pago_tarjeta' && p.monto && !saldo && !p.estados?.[m]?.total && nombreTarjeta(p.tarjetaId)) {
-    const rec = { kind: 'mov', tipo: p.tipo, tarjetaId: p.tarjetaId, monto: p.monto, nota: p.nota || p.nombre, pagoId: p.id, pagoMes: m, fecha: m < hoy().slice(0, 7) ? vencimiento(p, m) : hoy() };
-    const r = await registrarPagoTarjeta(rec); renderMain();
-    toast(mensajePagoTarjeta(r), { label: 'Deshacer', fn: async () => { await eliminarConCuotas(r.mov); renderMain(); } }, 6000); return;
-  }
-  const base = { tipo: p.tipo, categoria: p.categoria, medio: p.medio, persona: p.persona, tarjetaId: p.tarjetaId, nota: p.nota || p.nombre, pagoId: p.id, pagoMes: m };
-  Object.keys(base).forEach(k => base[k] === undefined && delete base[k]);
-  // Un mes pasado queda con su vencimiento o, si este cae en otro mes, con su último día
-  const venceEn = vencimiento(p, m);
-  const fecha = m >= hoy().slice(0, 7) ? hoy() : venceEn.startsWith(m) ? venceEn : `${m}-${String(new Date(+m.slice(0, 4), +m.slice(5), 0).getDate())}`;
-  if (!p.monto || p.estados?.[m]?.total || saldo) {
-    const conTarjeta = !!nombreTarjeta(p.tarjetaId);
-    const deuda = p.tipo !== 'pago_tarjeta' ? 0 : saldo || p.estados?.[m]?.total || (conTarjeta ? porPagarMes(p, m) : deudaTarjeta());
-    abrirForm({ ...base, fecha, monto: deuda > 0 ? deuda : 0 }); return;
-  }
-  const mov = await saveRec({ kind: 'mov', fecha, monto: p.monto, ...base });
-  renderMain();
-  toast(`${p.nombre}: ${clp(p.monto)} registrado`, { label: 'Deshacer', fn: async () => { await delRec(mov.id); renderMain(); } }, 6000);
-}
-// ---------- Importar estado de cuenta
-async function cargarEstado(file, password) {
-  let filas;
-  toast('Leyendo el estado de cuenta…');
-  try {
-    if (file) S.impDatos = await file.arrayBuffer(); // Se lee una vez: en Android, releer el archivo elegido puede fallar
-    const limite = new Promise((_, no) => setTimeout(() => no(new Error('el navegador tardó demasiado en leerlo')), 60000));
-    filas = await Promise.race([FinImport.leerFilas(S.impDatos, password), limite]);
-  } catch (ex) {
-    if (ex?.name !== 'PasswordException') { console.error(ex); throw new Error(`No se pudo leer el PDF. Revisa que sea el archivo original del banco. Detalle: ${ex?.message || ex}`); }
-    openSheet(`<form id="f-clave"><h2>PDF con contraseña</h2><p class="mut small">La clave se usa solo para abrir el archivo en este dispositivo y no se guarda.</p>
-      <label>Contraseña del PDF<input type="password" name="clave" required autocomplete="off"></label>
-      <div class="err" id="err">${password ? 'Contraseña incorrecta.' : ''}</div>
-      <div class="acts"><button type="button" class="btn sec" data-act="cerrar">Cancelar</button><button class="btn">Abrir</button></div></form>`);
-    return;
-  }
-  const r = FinImport.analizar(filas);
-  if (!r) throw new Error('No reconozco este formato. Por ahora se leen CMR Falabella y BCI; agrega tus pagos a mano.');
-  if (S.impModo === 'deuda') {
-    // Se propone la persona a la que ya le debías algo de esta tarjeta
-    const conDeuda = personas().filter(t => deudas().some(d => d.personaId === t.id));
-    r.personaId = (conDeuda.length === 1 ? conDeuda[0] : personas().length === 1 ? personas()[0] : conDeuda[0])?.id || '';
-    marcarDeudasExistentes(r, r.personaId);
-    S.impDatos = null; S.impModo = ''; closeSheet(); S.impDeuda = r; S.view = 'revdeuda'; renderMain(); window.scrollTo(0, 0);
-    actualizarRevDeuda($('#f-deudas')); return;
-  }
-  // Reimportar: lo que ya existe queda sin registrar. Solo es igual si coincide en tarjeta y compra, y cada registro se usa una vez.
-  const tjProbable = tarjetas().find(t => r.clave.test(t.nombre))?.id, usados = new Set();
-  for (const l of r.lineas) {
-    if (l.accion === 'cuotas') {
-      const c = pagos().find(p => !usados.has(p.id) && p.cuotasTotal === l.de && Math.abs(p.monto - l.monto) <= 50 && (mismoNombre(p.nombre, l.desc) || nombreParecido(p.nombre, l.desc) || (p.compraFecha && p.compraFecha === l.fecha)) && (!tjProbable || p.tarjetaId === tjProbable) && ultimoMesCuota(p) >= shiftMes(r.mes, -2));
-      if (c) { usados.add(c.id); l.cuotaId = c.id; l.accion = 'ignorar'; l.existe = true; l.aviso = 'Ya tienes esta compra en cuotas. Se dejó sin registrar para no duplicarla.'; }
-    } else if (['compra', 'cargo', 'fijo'].includes(l.accion)) {
-      const fijo = l.accion !== 'cargo' && fijoIgual(l.desc, tjProbable, l.monto, usados);
-      if (fijo) usados.add(fijo.id);
-      const previo = movs().find(x => esCredito(x) && !x.pagoId && !usados.has(x.id) && x.fecha === l.fecha && x.monto === l.monto && (tjProbable ? !claveTarjeta(x) || claveTarjeta(x) === tjProbable : mismoNombre(x.nota, l.desc)));
-      if (previo) { usados.add(previo.id); l.era = l.accion === 'cargo' ? 'cargo' : 'compra'; l.movPrevioId = previo.id; }
-      if (fijo) { l.accion = 'ignorar'; l.existe = true; l.fijoId = fijo.id; l.aviso = fijo.monto === l.monto ? 'Ya está como pago fijo de la tarjeta.' : `Ya está como pago fijo. Su valor cambiará de ${clp(fijo.monto)} a ${clp(l.monto)}.`; }
-      else if (previo && l.accion === 'fijo') l.aviso = 'Se convertirá en pago fijo y reemplazará la compra ya registrada.';
-      else if (previo) { l.accion = 'ignorar'; l.existe = true; l.aviso = 'Ya tienes un movimiento igual. Se dejó sin registrar para no duplicarlo.'; }
-    }
-  }
-  S.impDatos = null; closeSheet(); S.imp = r; S.view = 'revision'; renderMain(); window.scrollTo(0, 0);
-  const f = $('#f-import'), igual = tarjetas().find(t => r.clave.test(t.nombre));
-  f.elements.tarjetaId.value = igual ? igual.id : '__nueva';
-  if (!igual) f.elements.tarjetaNueva.value = r.nombre;
-  actualizarImport(f);
-}
-// El mismo estado de cuenta ya importado en otro mes
-function estadoEnOtroMes(tarjetaId, m) {
-  const q = pagoDeTarjeta(tarjetaId), r = S.imp;
-  return q && Object.keys(q.estados || {}).find(k => k !== m && q.estados[k].vence === r.vence && q.estados[k].total === r.total);
-}
-function leerLinea(el) {
-  const v = k => el.querySelector(`[name=${k}]`).value.trim();
-  return { desc: v('desc'), fecha: v('fecha'), monto: parseMonto(v('monto')), accion: v('accion'), n: parseMonto(v('n')), de: parseMonto(v('de')) };
-}
-// La cuota que la app espera en ese mes, para compararla con la que indica el banco
-const cuotaEsperada = (p, m) => (p.cuotasPrevias || 0) + 1 + difMes(p.desde, m);
-function actualizarImport(f) {
-  const tj = f.querySelector('[data-tarjeta-nueva]'); if (tj) tj.hidden = f.elements.tarjetaId.value !== '__nueva';
-  let suma = 0, cuantas = 0, yaEstan = 0, abonos = 0, desfases = 0;
-  const mesImp = f.elements.mesPago.value, moverDesde = estadoEnOtroMes(f.elements.tarjetaId.value, mesImp);
-  f.querySelectorAll('.imp').forEach(el => {
-    const l = leerLinea(el);
-    el.classList.toggle('off', l.accion === 'ignorar');
-    el.dataset.accion = l.accion;
-    el.querySelector('[data-cuotas]').hidden = l.accion !== 'cuotas';
-    if (l.accion !== 'ignorar') { cuantas++; if (!(l.accion === 'cuotas' && l.n === 0)) suma += l.monto; }
-    else if (S.imp.lineas[+el.dataset.i].existe) { yaEstan++; if (l.n !== 0) suma += l.monto; } // ya registradas: también cuentan para cuadrar con el banco
-    else if (S.imp.lineas[+el.dataset.i].pago) abonos += l.monto;
-    const orig = S.imp.lineas[+el.dataset.i], p = orig.cuotaId && S.items.get(orig.cuotaId), desf = el.querySelector('[data-desfase]');
-    const esperada = p && !moverDesde && l.accion === 'ignorar' && l.n > 0 && cuotaEsperada(p, mesImp) !== l.n ? cuotaEsperada(p, mesImp) : 0;
-    desf.hidden = !esperada;
-    if (esperada) { desfases++; desf.textContent = `⚠️ La app tenía la cuota ${esperada} en ${mesLabel(mesImp)} y el banco indica la ${l.n}. Al confirmar quedará la ${l.n}.`; }
-  });
-  const dif = suma - S.imp.total, m = f.elements.mesPago.value, otro = estadoEnOtroMes(f.elements.tarjetaId.value, m), aviso = $('#imp-mes');
-  aviso.textContent = otro ? `Este estado de cuenta ya está en ${mesLabel(otro)}. Al confirmar se moverá a ${mesLabel(m)}.`
-    : m !== S.imp.mes ? `El banco indica que vence el ${S.imp.vence.split('-').reverse().join('/')}. Lo verás en ${mesLabel(m)} porque lo elegiste aquí.` : '';
-  if (desfases) aviso.textContent += `${aviso.textContent ? ' ' : ''}${desfases} cuota${desfases === 1 ? ' no coincide' : 's no coinciden'} con este mes: revisa que el mes elegido sea el correcto.`;
-  aviso.hidden = !aviso.textContent;
-  $('#imp-res').innerHTML = `${cuantas} línea${cuantas === 1 ? '' : 's'} por registrar${yaEstan ? ` · ${yaEstan} ya registrada${yaEstan === 1 ? '' : 's'}` : ''} · suma <b>${clp(suma)}</b><br>${abonos ? `Pagos a la tarjeta leídos: ${clp(abonos)} (no se suman)<br>` : ''}${dif === 0 ? '<span class="ok">✓ Coincide con el total del banco</span>' : `<span class="warn">⚠️ Diferencia con el total del banco: ${clp(dif)}</span>`}`;
-}
-async function guardarImport(f) {
-  const r = S.imp, lineas = [...f.querySelectorAll('.imp')].map(leerLinea);
-  for (const l of lineas) {
-    if (l.accion === 'ignorar') continue;
-    if (l.monto <= 0) throw new Error(`Falta el valor de "${l.desc}"`);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(l.fecha)) throw new Error(`Falta la fecha de "${l.desc}"`);
-    if (l.accion === 'cuotas' && !(l.de >= 1 && l.n <= l.de)) throw new Error(`Revisa las cuotas de "${l.desc}"`);
-  }
-  const tarjetaId = await resolverTarjeta(f, 'pago_tarjeta');
-  if (!tarjetaId) throw new Error('Elige a qué tarjeta corresponde este estado de cuenta');
-  const dia = +r.vence.slice(8, 10), mes = f.elements.mesPago.value, salto = difMes(r.mes, mes);
-  const q = pagoDeTarjeta(tarjetaId) || { kind: 'pag', nombre: 'Pago ' + nombreTarjeta(tarjetaId), dia, tipo: 'pago_tarjeta', tarjetaId, monto: 0, desde: mes };
-  const estados = { ...(q.estados || {}) }, otro = estadoEnOtroMes(tarjetaId, mes);
-  if (otro) {
-    if (pagadoEnMes(q, otro)) throw new Error(`Este estado de cuenta ya tiene un pago en ${mesLabel(otro)}. Elimina ese pago antes de moverlo.`);
-    delete estados[otro];
-    // Lo ya importado se mueve con el estado de cuenta, para que no quede en el mes anterior
-    for (const l of r.lineas.filter(x => x.cuotaId || x.fijoId)) {
-      const p = S.items.get(l.cuotaId || l.fijoId);
-      if (!p || p.tarjetaId !== tarjetaId || movs().some(x => x.pagoId === p.id) || (l.fijoId && p.desde !== otro)) continue;
-      await saveRec({ ...p, desde: shiftMes(p.desde, difMes(otro, mes)) });
-    }
-  }
-  const desde = otro && q.desde === otro ? mes : q.desde < mes ? q.desde : mes;
-  await saveRec({ ...q, desde, estados: { ...estados, [mes]: { total: r.total, vence: r.vence, ...(r.cierre ? { cierre: r.cierre } : {}) } } });
-  let n = 0;
-  for (let i = 0; i < lineas.length; i++) {
-    const l = lineas[i], orig = r.lineas[i];
-    // Lo ya registrado queda asociado al mes de este estado de cuenta, sin duplicarse
-    if (l.accion === 'ignorar' && orig.movPrevioId && S.items.get(orig.movPrevioId)) {
-      const x = S.items.get(orig.movPrevioId);
-      await saveRec({ ...x, factMes: mes, tarjetaId: claveTarjeta(x) || tarjetaId, ...(orig.era === 'cargo' ? { cargo: true } : {}) });
-    }
-    // Si la cuota no coincide con el banco, manda el banco
-    if (l.accion === 'ignorar' && orig.cuotaId && !otro && l.n > 0 && S.items.get(orig.cuotaId)) {
-      const p = S.items.get(orig.cuotaId), previas = l.n - 1 - difMes(p.desde, mes);
-      if (cuotaEsperada(p, mes) !== l.n) await saveRec(previas >= 0 ? { ...p, cuotasPrevias: previas } : { ...p, desde: mes, cuotasPrevias: l.n - 1 });
-    }
-    if (l.accion === 'ignorar' && orig.fijoId) {
-      const p = S.items.get(orig.fijoId);
-      if (p && l.monto > 0 && p.monto !== l.monto) await saveRec({ ...p, monto: l.monto });
-    }
-    if (l.accion === 'ignorar') continue;
-    if (l.accion === 'fijo') {
-      const igual = fijoIgual(l.desc, tarjetaId), pagado = mesPagadoTarjeta(tarjetaId, mes);
-      const p = await saveRec(igual ? { ...igual, monto: l.monto } : { kind: 'pag', nombre: l.desc, dia, tipo: 'gasto', categoria: 'Cuentas', medio: 'credito', tarjetaId, monto: l.monto, desde: mes });
-      if (orig.movPrevioId) await delRec(orig.movPrevioId);
-      if (!igual) await marcarFijoPagado(p, mes, pagado);
-      n++; continue;
-    }
-    if (l.accion === 'cuotas') {
-      await saveRec({ kind: 'pag', nombre: l.desc, dia, tipo: 'gasto', categoria: 'Compras', medio: 'credito', tarjetaId, monto: l.monto, cuotasTotal: l.de, cuotasPrevias: Math.max(0, l.n - 1), desde: l.n === 0 ? shiftMes(r.lineas[i].primerMes || shiftMes(r.mes, 1), salto) : mes });
-    } else {
-      await saveRec({ kind: 'mov', tipo: 'gasto', categoria: l.accion === 'cargo' ? 'Cuentas' : 'Compras', medio: 'credito', tarjetaId, monto: l.monto, fecha: l.fecha, nota: l.desc, factMes: mes, ...(l.accion === 'cargo' ? { cargo: true } : {}) });
-    }
-    n++;
-  }
-  S.mes = mes; S.imp = null; S.view = 'pagos'; renderMain(); window.scrollTo(0, 0);
-  toast(`${n} línea${n === 1 ? '' : 's'} guardada${n === 1 ? '' : 's'}`);
-}
-// Llena el formulario con la foto o captura del detalle de la compra en la app del banco
 async function leerFoto(archivo, f) {
   const est = f.querySelector('#foto-estado'), btn = f.querySelector('.foto-btn');
+  if (f.querySelector('[data-paso1]') && !f.querySelector('[data-paso1]').hidden) { f.querySelector('[data-paso1]').hidden = true; f.querySelector('[data-paso2]').hidden = false; }
   est.hidden = false; btn.classList.add('ocupado');
   est.textContent = 'Leyendo la foto en este dispositivo… La primera vez descarga el lector (unos 6 MB).';
   try {
     const r = await FinFoto.leer(archivo, p => { est.textContent = `Leyendo la foto… ${Math.round(p * 100)}%`; });
     if (!document.contains(f)) return;
     if (!r.monto && !r.comercio) { est.textContent = 'No encontré los datos de la compra en la foto. Prueba con una captura de pantalla del detalle del movimiento.'; return; }
+    if (f.querySelector('[data-paso1]')) elegirTipo(f, 'gasto');
     f.querySelector('input[name=tipo][value=gasto]').checked = true;
     f.querySelector('input[name=medio][value=credito]').checked = true;
     if (r.monto) f.elements.monto.value = fmtNum(r.monto);
     if (r.fecha) f.elements.fecha.value = r.fecha;
     if (r.comercio) f.elements.nota.value = r.comercio;
-    if (r.cuotas) f.elements.cuotas.value = r.cuotas;
+    if (r.cuotas) { f.elements.cuotas.value = r.cuotas; f.elements.cuotasOtra.value = [3, 6, 12].includes(r.cuotas) ? '' : r.cuotas; }
     if (r.valorCuota) f.elements.valorCuota.value = fmtNum(r.valorCuota);
     else if (r.sinInteres) f.elements.valorCuota.value = '';
     actualizarForm(f);
     const leido = [r.monto && clp(r.monto), r.fecha && r.fecha.split('-').reverse().join('/'), r.cuotas && (r.cuotaActual ? `cuota ${r.cuotaActual} de ${r.cuotas}` : `${r.cuotas} cuotas`), r.valorCuota && `cuota de ${clp(r.valorCuota)}`].filter(Boolean).join(' · ');
-    const falta = r.cuotas ? '' : r.sinInteres ? ' Es sin interés: escribe el número de cuotas y el valor de cada una se calcula solo.' : ' Si la compraste en cuotas, escribe cuántas.';
+    const falta = r.cuotas ? '' : r.sinInteres ? ' Es sin interés: elige en cuántas cuotas y el valor de cada una se calcula solo.' : ' Si la compraste en cuotas, elige cuántas.';
     est.textContent = `Leído: ${leido || 'solo el comercio'}.${falta} Revisa los datos y la tarjeta antes de guardar.`;
-    if (!r.cuotas) f.elements.cuotas.focus();
+    if (!r.cuotas) f.querySelector('[data-cuotas-campo]')?.scrollIntoView({ block: 'center' });
   } catch (ex) { est.textContent = ex.message || 'No se pudo leer la foto.'; }
   finally { btn.classList.remove('ocupado'); }
 }
@@ -1443,6 +1249,19 @@ function actualizarForm(f) {
   if (!f) return;
   const tipo = f.querySelector('input[name=tipo]:checked')?.value || 'gasto';
   f.querySelectorAll('[data-show]').forEach(el => { el.hidden = !el.dataset.show.split(' ').includes(tipo); });
+  const credito = tipo === 'gasto' && f.querySelector('input[name=medio]:checked')?.value === 'credito';
+  const tit = f.querySelector('[data-titulo]');
+  if (tit && !tit.dataset.fijo) tit.textContent = { gasto: 'Nueva compra', ingreso: 'Nuevo ingreso', transferencia: 'Nueva transferencia' }[tipo] || 'Nuevo movimiento';
+  const cc = f.querySelector('[data-cuotas-campo]'); if (cc) cc.hidden = !credito;
+  if (f.elements.cuotas) {
+    const n = parseMonto(f.elements.cuotas.value) || 1;
+    const otra = !!f.elements.cuotasOtra.value;
+    f.querySelectorAll('[data-act=chip-cuotas]').forEach(b => b.classList.toggle('on', !otra && +b.dataset.n === n));
+    f.elements.cuotasOtra.classList.toggle('on', otra);
+    f.querySelector('[data-valor-cuota]').hidden = n < 2;
+  }
+  const catV = (f.elements.categoria?.value || '').trim().toLowerCase();
+  f.querySelectorAll('[data-act=chip-cat]').forEach(b => b.classList.toggle('on', b.dataset.v.toLowerCase() === catV));
   const b = f.querySelector('[data-bencina]'); if (b) b.hidden = !(tipo === 'gasto' && isBencina(f.categoria.value));
   const a = f.querySelector('[data-atajo]'); if (a) a.hidden = !f.comoAtajo.checked;
   const fc = f.querySelector('[data-fact]'); if (fc) fc.hidden = !(tipo === 'gasto' && f.querySelector('input[name=medio]:checked')?.value === 'credito');
@@ -1456,11 +1275,11 @@ function actualizarForm(f) {
     const n = parseMonto(f.elements.cuotas.value), monto = parseMonto(f.elements.monto.value), vc = parseMonto(f.elements.valorCuota.value);
     const info = f.querySelector('[data-cuotas-info]'), enCuotas = n > 1;
     f.elements.valorCuota.placeholder = enCuotas && monto ? fmtNum(Math.round(monto / n)) : 'Automático';
-    f.querySelector('[data-fact-lb]').textContent = enCuotas ? 'Primera cuota se paga en' : 'Se paga en el mes';
+    f.querySelector('[data-fact-lb]').textContent = enCuotas ? 'La primera cuota se cobra en' : 'Se cobra en';
     info.hidden = !enCuotas;
     if (enCuotas) {
       const total = (vc || Math.round(monto / n)) * n, interes = vc && monto ? total - monto : 0;
-      info.textContent = `${n} cuotas de ${clp(vc || Math.round(monto / n))} · total ${clp(total)}${interes > 0 ? ` (${clp(interes)} de interés)` : ''}. Quedará en Pagos → Tarjetas y la cuota avanza sola cada mes.`;
+      info.textContent = `${n} cuotas de ${clp(vc || Math.round(monto / n))}, total ${clp(total)}${interes > 0 ? ` (${clp(interes)} de interés)` : ''}. La cuota avanza sola cada mes.`;
     }
   }
   const tj = f.querySelector('[data-tarjeta]');
@@ -1567,6 +1386,11 @@ document.addEventListener('click', async e => {
       case 'cf-no': S.cfRes && S.cfRes(false); break;
       case 'cf-si': S.cfRes && S.cfRes(true); break;
       case 'tab': S.view = el.dataset.v; renderMain(); window.scrollTo(0, 0); break;
+      case 'elegir-tipo': { const f = el.closest('form'); elegirTipo(f, el.dataset.tipo); if (!('ontouchstart' in window)) f.elements.monto.focus(); break; }
+      case 'cambiar-tipo': { const f = el.closest('form'); f.querySelector('[data-paso2]').hidden = true; f.querySelector('[data-paso1]').hidden = false; break; }
+      case 'foto-elegir': { const f = el.closest('form'); f.querySelector('input[name=tipo][value=gasto]').checked = true; actualizarForm(f); f.elements['foto-mov'].click(); break; }
+      case 'chip-cat': { const f = el.closest('form'); f.elements.categoria.value = el.dataset.v; actualizarForm(f); break; }
+      case 'chip-cuotas': { const f = el.closest('form'); f.elements.cuotas.value = el.dataset.n === '1' ? '' : el.dataset.n; f.elements.cuotasOtra.value = ''; actualizarForm(f); break; }
       case 'ir-pagos': S.view = 'pagos'; S.pagosVista = el.dataset.sub; renderMain(); window.scrollTo(0, 0); break;
       case 'mes': S.mes = shiftMes(S.mes, +el.dataset.d); renderMain(); break;
       case 'nuevo': abrirForm(); break;
@@ -1697,7 +1521,8 @@ document.addEventListener('input', e => {
   if (fi) { if (e.target.name === 'monto') { const v = parseMonto(e.target.value); e.target.value = v ? fmtNum(v) : ''; } actualizarImport(fi); return; }
   const f = e.target.closest('#f-mov, #f-pago'); if (!f) return;
   if (['monto', 'km', 'valorCuota'].includes(e.target.name)) { const n = parseMonto(e.target.value); e.target.value = n ? fmtNum(n) : ''; }
-  if (['categoria', 'monto', 'cuotas', 'valorCuota'].includes(e.target.name)) actualizarForm(f);
+  if (e.target.name === 'cuotasOtra') { const v = parseMonto(e.target.value); e.target.value = v || ''; f.elements.cuotas.value = v > 1 ? v : ''; }
+  if (['categoria', 'monto', 'cuotas', 'cuotasOtra', 'valorCuota'].includes(e.target.name)) actualizarForm(f);
 });
 
 // ---------- Privacidad y sincronización periódica
