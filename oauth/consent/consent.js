@@ -61,7 +61,7 @@
     <p class="mut">Entraste como <b>${esc(det.user?.email || sesion.email || '')}</b>.${destino ? ` Al permitir, volverás a <b>${esc(destino)}</b>.` : ''}</p>
     <div class="card"><h3>Podrá</h3>
       <ul class="permisos"><li>Ver tus resúmenes del mes, movimientos, pagos y deudas.</li>
-      <li>Registrar gastos, ingresos, transferencias y pagos en tu nombre.</li></ul>
+      <li>Registrar gastos, ingresos, transferencias, pagos y deudas en tu nombre.</li></ul>
       <p class="mut small">No podrá borrar nada ni ver tu contraseña. Para quitarle el acceso, desconecta Mis Finanzas en la configuración de conectores de Claude.</p></div>
     <div class="err" id="err"></div>
     <div class="acts"><button class="btn sec" id="no">No permitir</button><button class="btn" id="si">Permitir</button></div>

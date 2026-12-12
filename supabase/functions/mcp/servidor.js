@@ -57,6 +57,14 @@ const HERRAMIENTAS = [
   { name: 'pagar', title: 'Marcar un pago como pagado',
     description: 'Registra el pago de una tarjeta, un pago fijo o una cuota en un mes. Al pagar el total de una tarjeta, sus cuotas del mes quedan pagadas.',
     inputSchema: { type: 'object', required: ['pago'], properties: { pago: { type: 'string', description: 'Nombre del pago (por ejemplo "Pago Bci", "Arriendo") o su id.' }, mes: MES, monto: { ...MONTO, description: 'Monto pagado. Por defecto, lo que falta pagar.' }, fecha: FECHA } } },
+  { name: 'registrar_deuda', title: 'Agregar una deuda',
+    description: 'Registra algo que el usuario le debe a una persona (aparece en Yo debo). Puede pagarse de una vez o en cuotas; cada cuota cuenta como gasto en su mes. Si la persona no existe, se crea.',
+    inputSchema: { type: 'object', required: ['persona', 'descripcion', 'monto'], properties: {
+      persona: { type: 'string', maxLength: 40, description: 'A quién le debe.' },
+      descripcion: { type: 'string', maxLength: 60, description: 'Qué le debe, por ejemplo "Entradas del concierto".' },
+      monto: { ...MONTO, description: 'Monto total de la deuda en pesos.' },
+      cuotas: { type: 'integer', minimum: 1, maximum: 72, description: 'En cuántas cuotas se la paga. Por defecto, 1.' },
+      mes: { ...MES, description: 'Mes en que se paga (la primera cuota). Por defecto, el mes actual.' } } } },
   { name: 'me_pagaron', title: 'Registrar que una persona te pagó',
     description: 'Registra un pago recibido de una persona que te debía (Me deben).',
     inputSchema: { type: 'object', required: ['persona'], properties: { persona: { type: 'string' }, monto: { ...MONTO, description: 'Por defecto, lo que te debe del mes.' }, mes: MES } } },
@@ -248,6 +256,16 @@ export function crearServidor({ supabaseUrl, anonKey, zona = 'America/Santiago',
       if (!monto) throw new ErrorUsuario(`${p.nombre} no tiene monto fijo: indica cuánto pagaste.`);
       const rec = await saveRec(limpio({ kind: 'mov', fecha, monto, tipo: p.tipo, categoria: p.categoria, medio: p.medio, persona: p.persona, tarjetaId: p.tarjetaId, nota: p.nota || p.nombre, pagoId: p.id, pagoMes: m }));
       return { texto: `${p.nombre}: ${U.clp(monto)} pagado (${U.mesLabel(m).toLowerCase()}).`, datos: { id: rec.id } };
+    },
+    async registrar_deuda(F, a, { saveRec }) {
+      const m = mesDe(a), total = montoDe(a.monto), n = Math.round(+a.cuotas || 1), nombre = String(a.descripcion || '').trim().slice(0, 60), quien = String(a.persona || '').trim().slice(0, 40);
+      if (!quien) throw new ErrorUsuario('Indica a quién le debes.');
+      if (!nombre) throw new ErrorUsuario('Indica qué le debes.');
+      if (!(n >= 1 && n <= 72)) throw new ErrorUsuario('Las cuotas deben ser entre 1 y 72.');
+      const per = buscar(F.personas(), quien, x => x.nombre, F) || await saveRec({ kind: 'per', nombre: quien });
+      const valor = Math.round(total / n);
+      const d = await saveRec({ kind: 'deu', manual: true, personaId: per.id, nombre, fecha: U.hoy(), categoria: 'Deudas', monto: valor, compraTotal: total, cuotasTotal: n, cuotasPrevias: 0, desde: m });
+      return { texto: `Deuda agregada: le debes ${U.clp(total)} a ${per.nombre} por ${nombre}${n > 1 ? `, en ${n} cuotas de ${U.clp(valor)} desde ${U.mesLabel(m).toLowerCase()}` : `, para ${U.mesLabel(m).toLowerCase()}`}.`, datos: { id: d.id } };
     },
     async me_pagaron(F, a, { saveRec }) {
       const m = mesDe(a), per = personaDe(F, a.persona), c = F.cuentaPersonas(m).find(x => x.t.id === per.id);

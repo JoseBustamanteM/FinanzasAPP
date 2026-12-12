@@ -545,10 +545,11 @@ function vistaYoDebo(m) {
   return `<div class="card"><div class="kpis">
       <div class="kpi"><div class="mut small">Debo este mes</div><div class="v ${delMes ? 'bad' : ''}">${clp(delMes)}</div></div>
       <div class="kpi"><div class="mut small">Total con meses anteriores</div><div class="v ${delMes + atrasado ? 'bad' : ''}">${clp(delMes + atrasado)}</div></div></div>
-      <p class="mut small">Lo que te corresponde de la tarjeta de otra persona cuenta como gasto en el mes que se cobra. Lo que le pagas solo baja la deuda de ese mes.</p></div>
-    <label class="btn" style="color:var(--on-acc)">📄 Subir estado de cuenta de otra persona<input type="file" accept="application/pdf,.pdf" id="imp-deuda" hidden></label>
+      <p class="mut small">Lo que debes a otras personas (de su tarjeta o agregado a mano) cuenta como gasto en el mes que se paga. Lo que les pagas solo baja la deuda de ese mes.</p></div>
+    <button class="btn" data-act="nueva-deuda">+ Agregar deuda</button>
+    <label class="btn sec" style="color:var(--tx)">📄 Subir estado de cuenta de otra persona<input type="file" accept="application/pdf,.pdf" id="imp-deuda" hidden></label>
     ${conMovimiento.map(c => `<section class="bloque persona"><div class="bar-l"><b>${esc(c.t.nombre)}</b><b class="${c.mes > 0 ? 'bad' : ''}">${c.mes < 0 ? `A favor ${clp(-c.mes)}` : clp(c.mes)}</b></div>
-      ${c.delMes.map(d => `<button class="row" data-act="editar-deuda" data-id="${esc(d.id)}"><div class="ic">💳</div><div class="tx"><b>${esc(nombreDeuda(d, m))}</b><span>${d.pct ? `Tu parte: ${String(d.pct).replace('.', ',')}% de ${clp(d.lineaMonto)}` : d.lineaMonto && d.lineaMonto !== d.monto ? `Tu parte de ${clp(d.lineaMonto)}` : 'Completo'}</span></div><div class="am">${clp(d.monto)}</div></button>`).join('')}
+      ${c.delMes.map(d => `<button class="row" data-act="editar-deuda" data-id="${esc(d.id)}"><div class="ic">💳</div><div class="tx"><b>${esc(nombreDeuda(d, m))}</b><span>${d.manual ? (d.cuotasTotal > 1 ? `Total ${clp(d.compraTotal || d.monto * d.cuotasTotal)}` : 'Agregada a mano') : d.pct ? `Tu parte: ${String(d.pct).replace('.', ',')}% de ${clp(d.lineaMonto)}` : d.lineaMonto && d.lineaMonto !== d.monto ? `Tu parte de ${clp(d.lineaMonto)}` : 'Completo'}</span></div><div class="am">${clp(d.monto)}</div></button>`).join('')}
       ${c.pagosMes.map(a => `<button class="row" data-act="editar" data-id="${esc(a.id)}"><div class="ic">💸</div><div class="tx"><b>Pagado</b><span>${esc(a.fecha.split('-').reverse().join('/'))}</span></div><div class="am ok">-${clp(a.monto)}</div></button>`).join('')}
       ${c.mes > 0 ? `<button class="btn" data-act="pagar-deuda" data-id="${esc(c.t.id)}" data-monto="${c.mes}" data-mes="${m}">Pagar ${clp(c.mes)}</button>` : ''}
       ${c.atrasado ? `<div class="bar-l small" style="margin-top:12px"><span class="bad">Atrasado de meses anteriores</span><span class="bad">${clp(c.atrasado)}</span></div>
@@ -627,6 +628,50 @@ async function guardarDeudas(f) {
   }
   S.impDeuda = null; S.mes = mes; S.view = 'pagos'; S.pagosVista = 'yodebo'; renderMain(); window.scrollTo(0, 0);
   toast(`${elegidas.length} línea${elegidas.length === 1 ? '' : 's'} guardada${elegidas.length === 1 ? '' : 's'} en Yo debo`);
+}
+// Una deuda que no viene de un estado de cuenta: a quién, qué, cuánto y cuándo se paga
+function abrirNuevaDeuda() {
+  const ps = personas();
+  openSheet(`<form id="f-nueva-deuda" autocomplete="off"><h2>Agregar deuda</h2>
+    <label>¿A quién le debes?<select name="personaId">
+      ${ps.map(t => `<option value="${esc(t.id)}">${esc(t.nombre)}</option>`).join('')}
+      <option value="__nueva" ${ps.length ? '' : 'selected'}>+ Nueva persona…</option></select></label>
+    <div data-persona-nueva ${ps.length ? 'hidden' : ''}><label>Nombre<input name="personaNueva" maxlength="40" placeholder="Ej: Ana"></label></div>
+    <label>¿Qué le debes?<input name="nombre" required maxlength="60" placeholder="Ej: Entradas del concierto, préstamo"></label>
+    <label>Monto total<input name="monto" class="big" inputmode="numeric" required placeholder="$0"></label>
+    <p class="lbl">¿En cuántas cuotas se lo pagas?</p>
+    <div class="chips">${[[1, 'De una vez'], [2, '2'], [3, '3'], [6, '6']].map(([n, t]) => `<button type="button" class="chip ${n === 1 ? 'on' : ''}" data-act="chip-cuotas-deuda" data-n="${n}">${t}</button>`).join('')}
+      <input name="cuotasOtra" class="chip-input" inputmode="numeric" placeholder="Otra" aria-label="Otro número de cuotas"><input type="hidden" name="cuotas" value="1"></div>
+    <label><span data-mes-lb>Se paga en</span><select name="mes">${opcionesMes(S.mes, S.mes)}</select></label>
+    <p class="mut small" data-info-deuda>Cuenta como gasto tuyo en ese mes y aparece en Yo debo hasta que se la pagues.</p>
+    <div class="err" id="err"></div>
+    <div class="acts"><button type="button" class="btn sec" data-act="cerrar">Cancelar</button><button class="btn">Guardar</button></div></form>`);
+}
+function actualizarNuevaDeuda(f) {
+  f.querySelector('[data-persona-nueva]').hidden = f.elements.personaId.value !== '__nueva';
+  const n = +f.elements.cuotas.value || 1, otra = !!f.elements.cuotasOtra.value, total = parseMonto(f.elements.monto.value);
+  f.querySelectorAll('[data-act=chip-cuotas-deuda]').forEach(b => b.classList.toggle('on', !otra && +b.dataset.n === n));
+  f.elements.cuotasOtra.classList.toggle('on', otra);
+  f.querySelector('[data-mes-lb]').textContent = n > 1 ? 'La primera cuota se paga en' : 'Se paga en';
+  f.querySelector('[data-info-deuda]').textContent = n > 1 && total
+    ? `${n} cuotas de ${clp(Math.round(total / n))}. Cada una cuenta como gasto tuyo en su mes y aparece en Yo debo hasta que se la pagues.`
+    : 'Cuenta como gasto tuyo en ese mes y aparece en Yo debo hasta que se la pagues.';
+}
+async function guardarNuevaDeuda(f) {
+  const total = parseMonto(f.elements.monto.value), nombre = f.elements.nombre.value.trim(), n = Math.max(1, +f.elements.cuotas.value || 1);
+  if (!nombre) throw new Error('Escribe qué le debes');
+  if (!(total > 0)) throw new Error('Ingresa el monto');
+  if (n > 72) throw new Error('Revisa el número de cuotas');
+  let personaId = f.elements.personaId.value;
+  if (personaId === '__nueva') {
+    const nom = f.elements.personaNueva.value.trim();
+    if (!nom) throw new Error('Escribe el nombre de la persona');
+    personaId = (personas().find(t => mismoNombre(t.nombre, nom)) || await saveRec({ kind: 'per', nombre: nom })).id;
+  }
+  const mes = f.elements.mes.value;
+  await saveRec({ kind: 'deu', manual: true, personaId, nombre, fecha: hoy(), categoria: 'Deudas', monto: Math.round(total / n), compraTotal: total, cuotasTotal: n, cuotasPrevias: 0, desde: mes });
+  closeSheet(); S.mes = mes; S.view = 'pagos'; S.pagosVista = 'yodebo'; renderMain();
+  toast(`Deuda con ${nombrePersona(personaId)} agregada`);
 }
 function abrirDeuda(d) {
   openSheet(`<form id="f-deuda" data-id="${esc(d.id)}" autocomplete="off"><h2>Deuda con ${esc(nombrePersona(d.personaId))}</h2>
@@ -1354,6 +1399,8 @@ document.addEventListener('click', async e => {
       case 'usar': await usarAtajo(el.dataset.id); break;
       case 'cancelar-import': S.imp = null; S.view = 'pagos'; renderMain(); break;
       case 'cancelar-deuda': S.impDeuda = null; S.view = 'pagos'; S.pagosVista = 'yodebo'; renderMain(); break;
+      case 'nueva-deuda': abrirNuevaDeuda(); break;
+      case 'chip-cuotas-deuda': { const f = el.closest('form'); f.elements.cuotas.value = el.dataset.n; f.elements.cuotasOtra.value = ''; actualizarNuevaDeuda(f); break; }
       case 'editar-deuda': { const d = S.items.get(el.dataset.id); if (d) abrirDeuda(d); break; }
       case 'borrar-deuda': {
         const d = S.items.get(el.dataset.id);
@@ -1413,6 +1460,7 @@ document.addEventListener('submit', async e => {
     else if (f.id === 'f-persona') await guardarPersona(f);
     else if (f.id === 'f-deudas') await guardarDeudas(f);
     else if (f.id === 'f-deuda') await guardarDeuda(f);
+    else if (f.id === 'f-nueva-deuda') await guardarNuevaDeuda(f);
     else if (f.id === 'f-clave') await cargarEstado(null, f.clave.value);
     else if (f.id === 'f-login') { if (btn) btn.textContent = 'Ingresando…'; S.loginMsg = ''; await ingresar(f.email.value.trim(), f.pw.value); }
     else if (f.id === 'f-mfa') { if (btn) btn.textContent = 'Verificando…'; await verificarCodigo(f.code.value); }
@@ -1428,6 +1476,7 @@ document.addEventListener('submit', async e => {
 });
 
 document.addEventListener('change', async e => {
+  const fnd = e.target.closest('#f-nueva-deuda'); if (fnd) actualizarNuevaDeuda(fnd);
   if (e.target.name === 'factMes') e.target.form.dataset.factManual = '1';
   if (e.target.id === 'foto-mov' && e.target.files[0]) { const a = e.target.files[0], fm = e.target.form; e.target.value = ''; await leerFoto(a, fm); return; }
   const f = e.target.closest('#f-mov, #f-pago'); if (f) actualizarForm(f);
@@ -1449,6 +1498,12 @@ document.addEventListener('change', async e => {
   if (e.target.id === 'imp' && e.target.files[0]) { try { await importar(e.target.files[0]); } catch (ex) { toast(ex.message); } e.target.value = ''; }
 });
 document.addEventListener('input', e => {
+  const fnd = e.target.closest('#f-nueva-deuda');
+  if (fnd) {
+    if (e.target.name === 'monto') { const v = parseMonto(e.target.value); e.target.value = v ? fmtNum(v) : ''; }
+    if (e.target.name === 'cuotasOtra') { const v = parseMonto(e.target.value); e.target.value = v || ''; fnd.elements.cuotas.value = v > 1 ? v : 1; }
+    actualizarNuevaDeuda(fnd); return;
+  }
   const fd = e.target.closest('#f-dividir'); if (fd) { actualizarDividir(fd); return; }
   const fdeu = e.target.closest('#f-deudas'); if (fdeu) { if (e.target.name === 'valor' && e.target.closest('.imp')?.querySelector('[name=parte]').value === 'monto') { const v = parseMonto(e.target.value); e.target.value = v ? fmtNum(v) : ''; } actualizarRevDeuda(fdeu); return; }
   if (e.target.closest('#f-deuda') && e.target.name === 'monto') { const v = parseMonto(e.target.value); e.target.value = v ? fmtNum(v) : ''; }
