@@ -297,7 +297,6 @@ function cuentaDeudas(m) {
 }
 // Para la tarjeta "Atrasado de meses anteriores"
 const atrasadosDeuda = m => cuentaDeudas(m).flatMap(c => c.atrasos.map(x => ({ p: { nombre: `Deuda con ${c.t.nombre}` }, mes: x.mes, falta: x.falta })));
-const textoAtrasados = lista => lista.slice(0, 4).map(a => `${a.p.nombre} (${mesLabel(a.mes)})`).join(', ') + (lista.length > 4 ? ` y ${lista.length - 4} más` : '');
 // Las cuotas y pagos fijos de una tarjeta son gasto del mes en que se cobran, aunque aún no se marquen
 function gastosDelMes(m) {
   // Una compra con crédito es gasto del mes en que se cobra (el de su estado de cuenta), igual que sus cuotas
@@ -766,12 +765,15 @@ const VIEWS = {
   },
   pagos() {
     const r = resumenPagos(S.mes), atraso = [...atrasados(S.mes), ...atrasadosDeuda(S.mes)], vista = S.pagosVista || 'tarjetas', recurrentes = r.lista.filter(x => !esPagoTC(x.p)), pp = porPagarDelMes(S.mes);
-    return `<div class="card"><div class="kpis">
-        <div class="kpi"><div class="mut small">Por pagar${pp.variables ? ` (+${pp.variables} sin monto fijo)` : ''}</div><div class="v ${pp.total ? 'bad' : ''}">${clp(pp.total)}</div></div>
-        <div class="kpi"><div class="mut small">Pagado</div><div class="v">${clp(pp.pagado)}</div></div>
-        ${pp.total ? `<div class="kpi wide"><div class="mut small">${[pp.tarj && `Tarjetas ${clp(pp.tarj)}`, pp.rec && `Fijos ${clp(pp.rec)}`, pp.yo && `Yo debo ${clp(pp.yo)}`].filter(Boolean).join(' · ')}</div></div>` : ''}
-        ${atraso.length ? `<div class="kpi wide"><div class="mut small">Atrasado de meses anteriores</div><div class="v bad">${clp(atraso.reduce((a, x) => a + x.falta, 0))}</div><div class="mut small">${esc(textoAtrasados(atraso))}</div></div>` : ''}
-      </div></div>
+    // Arriba, lo mismo que en Inicio en corto: cuánto falta, cuánto va pagado, y lo atrasado plegado
+    const totalMes = pp.pagado + pp.total, pct = totalMes ? Math.round(pp.pagado / totalMes * 100) : 100;
+    return `<section class="card porpagar">
+        <div class="bar-l"><h3>Por pagar</h3><b class="${pp.total ? 'bad' : 'ok'}">${pp.total ? clp(pp.total) : 'Todo pagado'}</b></div>
+        <div class="prog" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-label="Pagado"><div style="width:${pct}%"></div></div>
+        <p class="mut small">Pagado ${clp(pp.pagado)} de ${clp(totalMes)}${pp.variables ? `. ${pp.variables} sin monto fijo` : ''}</p>
+        ${atraso.length ? `<details class="atraso"><summary><span>Atrasado de meses anteriores</span><b class="bad">${clp(atraso.reduce((a, x) => a + x.falta, 0))}</b></summary>
+          ${atraso.map(a => `<div class="bar-l small"><span>${esc(a.p.nombre)} <span class="mut">${esc(mesLabel(a.mes))}</span></span><span>${clp(a.falta)}</span></div>`).join('')}</details>` : ''}
+      </section>
       <div class="vistas">${Object.entries({ tarjetas: 'Tarjetas', recurrentes: 'Fijos', medeben: 'Me deben', yodebo: 'Yo debo' }).map(([k, v]) => `<button class="vista ${k === vista ? 'on' : ''}" data-act="vista-pagos" data-v="${k}">${v}</button>`).join('')}</div>
       ${vista === 'tarjetas' ? `<button class="btn" data-act="nueva-compra">+ Agregar compra con tarjeta</button>
         <label class="btn sec" style="color:var(--tx)">📄 Importar estado de cuenta<input type="file" accept="application/pdf,.pdf" id="imp-eecc" hidden></label>
@@ -1561,6 +1563,13 @@ document.addEventListener('input', e => {
   if (e.target.name === 'cuotasOtra') { const v = parseMonto(e.target.value); e.target.value = v || ''; f.elements.cuotas.value = v > 1 ? v : ''; }
   if (['categoria', 'monto', 'cuotas', 'cuotasOtra', 'valorCuota'].includes(e.target.name)) actualizarForm(f);
 });
+
+// ---------- El "+" se esconde al bajar por una lista y vuelve al subir, para no tapar montos ni botones
+let ultimoScroll = 0;
+addEventListener('scroll', () => {
+  const y = scrollY, fab = document.querySelector('.fab');
+  if (fab && Math.abs(y - ultimoScroll) > 6) { fab.classList.toggle('escondido', y > ultimoScroll && y > 80); ultimoScroll = y; }
+}, { passive: true });
 
 // ---------- Privacidad y sincronización periódica
 document.addEventListener('visibilitychange', () => {
