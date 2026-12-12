@@ -736,14 +736,14 @@ const VIEWS = {
     return `<div class="card"><div class="kpis">
         <div class="kpi"><div class="mut small">Por pagar${pp.variables ? ` (+${pp.variables} sin monto fijo)` : ''}</div><div class="v ${pp.total ? 'bad' : ''}">${clp(pp.total)}</div></div>
         <div class="kpi"><div class="mut small">Pagado</div><div class="v">${clp(pp.pagado)}</div></div>
-        ${pp.total ? `<div class="kpi wide"><div class="mut small">${[pp.tarj && `Tarjetas ${clp(pp.tarj)}`, pp.rec && `Recurrentes ${clp(pp.rec)}`, pp.yo && `Yo debo ${clp(pp.yo)}`].filter(Boolean).join(' · ')}</div></div>` : ''}
+        ${pp.total ? `<div class="kpi wide"><div class="mut small">${[pp.tarj && `Tarjetas ${clp(pp.tarj)}`, pp.rec && `Fijos ${clp(pp.rec)}`, pp.yo && `Yo debo ${clp(pp.yo)}`].filter(Boolean).join(' · ')}</div></div>` : ''}
         ${atraso.length ? `<div class="kpi wide"><div class="mut small">Atrasado de meses anteriores</div><div class="v bad">${clp(atraso.reduce((a, x) => a + x.falta, 0))}</div><div class="mut small">${esc(textoAtrasados(atraso))}</div></div>` : ''}
       </div></div>
-      <div class="vistas">${Object.entries({ tarjetas: 'Tarjetas', recurrentes: 'Recurrentes', medeben: 'Me deben', yodebo: 'Yo debo' }).map(([k, v]) => `<button class="vista ${k === vista ? 'on' : ''}" data-act="vista-pagos" data-v="${k}">${v}</button>`).join('')}</div>
+      <div class="vistas">${Object.entries({ tarjetas: 'Tarjetas', recurrentes: 'Fijos', medeben: 'Me deben', yodebo: 'Yo debo' }).map(([k, v]) => `<button class="vista ${k === vista ? 'on' : ''}" data-act="vista-pagos" data-v="${k}">${v}</button>`).join('')}</div>
       ${vista === 'tarjetas' ? `<button class="btn" data-act="nueva-compra">+ Agregar compra con tarjeta</button>
         <label class="btn sec" style="color:var(--tx)">📄 Importar estado de cuenta<input type="file" accept="application/pdf,.pdf" id="imp-eecc" hidden></label>
         ${vistaTarjetas(r.lista, S.mes)}`
-      : vista === 'medeben' ? vistaMeDeben(S.mes) : vista === 'yodebo' ? vistaYoDebo(S.mes) : `<button class="btn" data-act="nuevo-pago">+ Nuevo pago recurrente</button>
+      : vista === 'medeben' ? vistaMeDeben(S.mes) : vista === 'yodebo' ? vistaYoDebo(S.mes) : `<button class="btn" data-act="nuevo-pago">+ Agregar pago fijo</button>
         ${recurrentes.map(x => filaPago(x, S.mes)).join('') || '<div class="empty">Agrega lo que pagas todos los meses sin tarjeta de crédito: arriendo, luz, internet…</div>'}`}`;
   },
   revision() {
@@ -765,7 +765,7 @@ const VIEWS = {
         <div class="two"><label><span class="lb">Fecha</span><input type="date" name="fecha" value="${esc(l.fecha)}"></label>
           <label><span class="lb">Valor</span><input name="monto" inputmode="numeric" value="${l.monto > 0 ? fmtNum(l.monto) : ''}"></label></div>
         <label><span class="lb">Qué hacer</span><select name="accion">
-          ${Object.entries({ cuotas: 'Compra en cuotas', compra: 'Compra de una sola vez', fijo: 'Pago fijo mensual', cargo: 'Cargo o interés', ignorar: 'No registrar' }).map(([k, v]) => `<option value="${k}" ${k === l.accion ? 'selected' : ''}>${v}</option>`).join('')}
+          ${Object.entries({ cuotas: 'Compra en cuotas', compra: 'Compra de una sola vez', fijo: 'Pago fijo', cargo: 'Cargo o interés', ignorar: 'No registrar' }).map(([k, v]) => `<option value="${k}" ${k === l.accion ? 'selected' : ''}>${v}</option>`).join('')}
         </select></label>
         <div class="two" data-cuotas><label><span class="lb">Cuota actual</span><input name="n" inputmode="numeric" value="${l.n}"></label><label><span class="lb">De un total de</span><input name="de" inputmode="numeric" value="${l.de}"></label></div>
         ${l.aviso ? `<p class="small warn">⚠️ ${esc(l.aviso)}</p>` : ''}
@@ -818,7 +818,7 @@ const VIEWS = {
       <div class="card"><h3>Respaldo</h3><p class="mut small">Descarga una copia de tus datos (archivo JSON sin cifrar: guárdalo en un lugar seguro).</p>
         <button class="btn sec" data-act="exportar">Exportar respaldo</button>
         <label class="btn sec" style="color:var(--tx)">Importar respaldo<input type="file" accept="application/json,.json" id="imp" hidden></label></div>
-      <p class="mut small" style="text-align:center">${movs().length} movimientos · ${tpls().length} atajos · ${pagos().length} pagos recurrentes</p>`;
+      <p class="mut small" style="text-align:center">${movs().length} movimientos · ${tpls().length} atajos · ${pagos().length} pagos fijos y de tarjeta</p>`;
   },
 };
 function filaCompra(x) {
@@ -836,12 +836,12 @@ function vistaMeDeben(m) {
       <p class="mut small">Lo que te deben de los gastos de cada mes ya suma a tu balance de ese mes, aunque aún no te paguen. Para dividir algo, toca ÷ en una compra o una cuota.</p></div>
     <button class="btn sec" data-act="nueva-persona">+ Agregar persona</button>
     ${conMovimiento.map(c => `<section class="bloque persona"><div class="bar-l"><b>${esc(c.t.nombre)}</b><b class="${c.mes > 0 ? 'ok' : ''}">${c.mes < 0 ? `A favor ${clp(-c.mes)}` : clp(c.mes)}</b></div>
-      ${c.delMes.map(d => `<div class="bar-l small"><span>${esc(d.nombre)}${d.pct ? ` (${String(d.pct).replace('.', ',')}%)` : ''}</span><span>${clp(d.monto)}</span></div>`).join('')}
-      ${c.abonosMes.map(a => `<button class="row" data-act="editar" data-id="${esc(a.id)}"><div class="ic">💰</div><div class="tx"><b>Pago recibido</b><span>${esc(a.fecha.split('-').reverse().join('/'))}</span></div><div class="am ok">-${clp(a.monto)}</div></button>`).join('')}
-      ${c.mes > 0 ? `<button class="btn" data-act="registrar-reembolso" data-id="${esc(c.t.id)}" data-monto="${c.mes}" data-mes="${m}">Registrar pago de ${mesLabel(m).toLowerCase()}</button>` : ''}
+      ${c.delMes.map(d => `<div class="bar-l small"><span>${esc(d.nombre)}${d.pct && d.pct !== 100 ? ` (${String(d.pct).replace('.', ',')}%)` : ''}</span><span>${clp(d.monto)}</span></div>`).join('')}
+      ${c.abonosMes.map(a => `<button class="row" data-act="editar" data-id="${esc(a.id)}"><div class="ic">💰</div><div class="tx"><b>Te pagó</b><span>${esc(a.fecha.split('-').reverse().join('/'))}</span></div><div class="am ok">-${clp(a.monto)}</div></button>`).join('')}
+      ${c.mes > 0 ? `<button class="btn" data-act="registrar-reembolso" data-id="${esc(c.t.id)}" data-monto="${c.mes}" data-mes="${m}">Me pagó ${clp(c.mes)}</button>` : ''}
       ${c.atrasado ? `<div class="bar-l small" style="margin-top:12px"><span class="warn">Atrasado de meses anteriores</span><span class="warn">${clp(c.atrasado)}</span></div>
         <div class="mut small">${esc(c.atrasos.map(x => `${mesLabel(x.mes)}: ${clp(x.falta)}`).join(' · '))}</div>
-        <button class="btn sec" data-act="registrar-reembolso" data-id="${esc(c.t.id)}" data-monto="${c.atrasado}" data-mes="antes:${m}">Registrar pago de lo atrasado</button>` : ''}</section>`).join('') || '<div class="empty">Nadie te debe en este mes.</div>'}`;
+        <button class="btn sec" data-act="registrar-reembolso" data-id="${esc(c.t.id)}" data-monto="${c.atrasado}" data-mes="antes:${m}">Me pagó lo atrasado</button>` : ''}</section>`).join('') || '<div class="empty">Nadie te debe en este mes.</div>'}`;
 }
 function vistaYoDebo(m) {
   const cuentas = cuentaDeudas(m), delMes = cuentas.reduce((a, c) => a + Math.max(0, c.mes), 0), atrasado = cuentas.reduce((a, c) => a + c.atrasado, 0);
@@ -853,8 +853,8 @@ function vistaYoDebo(m) {
     <label class="btn" style="color:var(--on-acc)">📄 Subir estado de cuenta de otra persona<input type="file" accept="application/pdf,.pdf" id="imp-deuda" hidden></label>
     ${conMovimiento.map(c => `<section class="bloque persona"><div class="bar-l"><b>${esc(c.t.nombre)}</b><b class="${c.mes > 0 ? 'bad' : ''}">${c.mes < 0 ? `A favor ${clp(-c.mes)}` : clp(c.mes)}</b></div>
       ${c.delMes.map(d => `<button class="row" data-act="editar-deuda" data-id="${esc(d.id)}"><div class="ic">💳</div><div class="tx"><b>${esc(nombreDeuda(d, m))}</b><span>${d.pct ? `Tu parte: ${String(d.pct).replace('.', ',')}% de ${clp(d.lineaMonto)}` : d.lineaMonto && d.lineaMonto !== d.monto ? `Tu parte de ${clp(d.lineaMonto)}` : 'Completo'}</span></div><div class="am">${clp(d.monto)}</div></button>`).join('')}
-      ${c.pagosMes.map(a => `<button class="row" data-act="editar" data-id="${esc(a.id)}"><div class="ic">💸</div><div class="tx"><b>Le pagaste</b><span>${esc(a.fecha.split('-').reverse().join('/'))}</span></div><div class="am ok">-${clp(a.monto)}</div></button>`).join('')}
-      ${c.mes > 0 ? `<button class="btn" data-act="pagar-deuda" data-id="${esc(c.t.id)}" data-monto="${c.mes}" data-mes="${m}">Registrar pago de ${mesLabel(m).toLowerCase()}</button>` : ''}
+      ${c.pagosMes.map(a => `<button class="row" data-act="editar" data-id="${esc(a.id)}"><div class="ic">💸</div><div class="tx"><b>Pagado</b><span>${esc(a.fecha.split('-').reverse().join('/'))}</span></div><div class="am ok">-${clp(a.monto)}</div></button>`).join('')}
+      ${c.mes > 0 ? `<button class="btn" data-act="pagar-deuda" data-id="${esc(c.t.id)}" data-monto="${c.mes}" data-mes="${m}">Pagar ${clp(c.mes)}</button>` : ''}
       ${c.atrasado ? `<div class="bar-l small" style="margin-top:12px"><span class="bad">Atrasado de meses anteriores</span><span class="bad">${clp(c.atrasado)}</span></div>
         <div class="mut small">${esc(c.atrasos.map(x => `${mesLabel(x.mes)}: ${clp(x.falta)}`).join(' · '))}</div>
         <button class="btn sec" data-act="pagar-deuda" data-id="${esc(c.t.id)}" data-monto="${c.atrasado}" data-mes="antes:${m}">Pagar lo atrasado</button>` : ''}</section>`).join('') || '<div class="empty">No le debes a nadie en este mes.</div>'}`;
@@ -1061,7 +1061,7 @@ async function convertirEnFijo(id) {
   const dia = pagoDeTarjeta(x.tarjetaId)?.dia || +x.fecha.slice(8, 10);
   const p = await saveRec({ kind: 'pag', nombre, dia, tipo: 'gasto', categoria: x.categoria || 'Cuentas', medio: 'credito', tarjetaId: x.tarjetaId, monto: x.monto, desde: m, ...(x.div ? { divs: [{ desde: m, partes: x.div }] } : {}) });
   await delRec(id); await marcarFijoPagado(p, m, pagado);
-  closeSheet(); S.view = 'pagos'; S.pagosVista = 'tarjetas'; S.mes = m; renderMain(); toast('Convertido en pago fijo mensual');
+  closeSheet(); S.view = 'pagos'; S.pagosVista = 'tarjetas'; S.mes = m; renderMain(); toast('Convertido en pago fijo');
 }
 // Cada tarjeta conserva siempre el mismo color
 const colorTarjeta = id => (id ? `tc-${[...id].reduce((a, c) => a + c.charCodeAt(0), 0) % 6}` : 'tc-g');
@@ -1073,7 +1073,7 @@ function bloqueTarjeta(titulo, clave, cabecera, sinPago, cargos, m) {
   const total = sum(cm) + cargos.filter(x => !x.mov).reduce((a, x) => a + montoPago(x.p, m), 0);
   return `<section class="bloque ${colorTarjeta(clave)}">${cabecera.length ? cabecera.map(x => filaPago(x, m)).join('') : `<div class="bar-l cab-simple"><b>${esc(titulo)}</b><b>${clp(total)}</b></div>${sinPago}`}
     ${seccion('Cuotas', cuotas.map(x => filaPago(x, m)).join(''))}
-    ${seccion('Pagos fijos', fijos.map(x => filaPago(x, m)).join(''))}
+    ${seccion('Fijos', fijos.map(x => filaPago(x, m)).join(''))}
     ${seccion('Compras de una sola vez', compras.map(filaCompra).join(''))}
     ${seccion('Cargos e intereses', cobros.map(filaCompra).join(''))}</section>`;
 }
@@ -1087,20 +1087,20 @@ function vistaTarjetas(lista, m) {
   }).join('');
   const resto = tc.filter(x => !principales.has(x.p) && !esCargoTarjeta(x.p));
   const sinTarjeta = bloqueTarjeta('Sin tarjeta asignada', '', [], '', resto, m);
-  return html || sinTarjeta ? `<p class="mut small">Las cuotas se marcan solas al pagar el total de la tarjeta. Si pagas una parte, siguen pendientes.</p>${html}${sinTarjeta}`
+  return html || sinTarjeta ? `<p class="mut small">Al pagar el total de una tarjeta, sus cuotas quedan pagadas solas.</p>${html}${sinTarjeta}`
     : '<div class="empty">Importa tu estado de cuenta o agrega una compra para ver en qué usaste cada tarjeta.</div>';
 }
 function filaPago({ p, mov }, m) {
   const [c, t] = estadoPago(p, m, mov), tar = nombreTarjeta(p.tarjetaId), saldo = mov ? saldoTarjeta(p, m) : 0, monto = saldo || (mov ? pagadoEnMes(p, m) : montoPago(p, m));
   return `<div class="row pago ${p.tipo === 'pago_tarjeta' ? 'cab-tarjeta' : ''}">
     <button class="pago-info" data-act="editar-pago" data-id="${esc(p.id)}"><div class="ic">${p.tipo === 'gasto' ? (CAT_ICON[p.categoria] || ICON.gasto) : ICON[p.tipo]}</div>
-      <div class="tx"><b>${esc(p.nombre)}</b><span class="${c}">${esc(t)}${tar && !enTarjeta(p) ? ' · ' + esc(tar) : ''}</span>
+      <div class="tx"><b>${esc(p.nombre)}</b>${enTarjeta(p) && !mov ? '' : `<span class="${c}">${esc(t)}${tar && !enTarjeta(p) ? ' · ' + esc(tar) : ''}</span>`}
       ${p.cuotasTotal ? `<span>${textoCuota(p, m, !!mov)}</span>` : ''}
       ${partesDe(p, m).length ? `<span class="ok">${esc(textoDiv(partesDe(p, m), totalDivPago(p, m)))}</span>` : ''}</div></button>
     <div class="pago-der"><div class="am">${monto ? clp(monto) : 'Variable'}</div>
       <div class="pago-acc">${p.tipo === 'pago_tarjeta' ? '' : `<button class="pago-btn sec" data-act="dividir-pago" data-id="${esc(p.id)}" aria-label="Dividir" title="Dividir">÷</button>`}
       ${mov && saldo ? `<button class="pago-btn sec" data-act="ver-pagado" data-id="${esc(p.id)}" data-mes="${m}" aria-label="Ver pagos" title="Ver pagos">✓</button>` : ''}
-      ${mov && !saldo ? `<button class="pago-btn hecho" data-act="ver-pagado" data-id="${esc(p.id)}" data-mes="${m}">✓ Pagado</button>` : `<button class="pago-btn ${enTarjeta(p) ? 'sec' : ''}" data-act="pagar" data-id="${esc(p.id)}">${enTarjeta(p) ? 'Marcar' : 'Pagar'}</button>`}</div></div>
+      ${mov && !saldo ? `<button class="pago-btn hecho" data-act="ver-pagado" data-id="${esc(p.id)}" data-mes="${m}">✓ Pagado</button>` : `<button class="pago-btn ${enTarjeta(p) ? 'sec' : ''}" data-act="pagar" data-id="${esc(p.id)}">Pagar</button>`}</div></div>
   </div>`;
 }
 // Los pagos registrados de un pago en un mes, con la opción de quitarle el estado de pagado
@@ -1149,11 +1149,11 @@ function formHTML(r, isTpl) {
   const pers = [...new Set(movs().map(x => x.persona).filter(Boolean))];
   const mesFact = r.factMes || (r.id && r.fecha ? r.fecha.slice(0, 7) : S.mes);
   return `<form id="f-mov" data-tpl="${isTpl ? 1 : 0}" data-id="${esc(r.id || '')}" data-pago-id="${esc(r.pagoId || '')}" data-pago-mes="${esc(r.pagoMes || '')}" data-persona="${esc(r.personaId || '')}" data-deuda="${r.pagoDeuda ? 1 : ''}" data-deuda-mes="${esc(r.deudaMes || r.reembolsoMes || '')}" autocomplete="off">
-    <h2>${isTpl ? (r.id ? 'Editar atajo' : 'Nuevo atajo') : (r.id ? 'Editar movimiento' : r.pagoId ? 'Registrar pago' : 'Nuevo movimiento')}</h2>
+    <h2>${isTpl ? (r.id ? 'Editar atajo' : 'Nuevo atajo') : (r.id ? 'Editar movimiento' : r.pagoId || r.pagoDeuda ? 'Pagar' : r.reembolso || r.reembolsoMes ? 'Te pagó' : 'Nuevo movimiento')}</h2>
     ${isTpl ? `<label>Nombre del atajo<input name="nombre" required maxlength="40" value="${esc(r.nombre || '')}" placeholder="Ej: Bencina, Plata a Juan"></label>` : ''}
     ${!isTpl && !r.id && !r.pagoId ? `<label class="btn sec foto-btn">📷 Leer foto de la compra<input type="file" id="foto-mov" accept="image/*" hidden></label>
       <p class="mut small" id="foto-estado" hidden></p>` : ''}
-    <div class="seg">${Object.entries(TIPOS).map(([k, v]) => `<label><input type="radio" name="tipo" value="${k}" ${k === tipo ? 'checked' : ''}><span>${v}</span></label>`).join('')}</div>
+    <div class="seg">${Object.entries(TIPOS).filter(([k]) => k !== 'pago_tarjeta' || tipo === 'pago_tarjeta').map(([k, v]) => `<label><input type="radio" name="tipo" value="${k}" ${k === tipo ? 'checked' : ''}><span>${v}</span></label>`).join('')}</div>
     <label>Monto${isTpl ? ' (vacío si cambia cada vez)' : ''}<input name="monto" class="big" inputmode="numeric" value="${r.monto ? fmtNum(r.monto) : ''}" placeholder="$0" ${isTpl ? '' : 'required'}></label>
     <div data-show="gasto ingreso"><label>Categoría<input name="categoria" list="dl-cat" value="${esc(r.categoria || '')}" placeholder="Ej: Comida"></label></div>
     <div data-show="gasto"><div class="seg">${Object.entries(MEDIOS).map(([k, v]) => `<label><input type="radio" name="medio" value="${k}" ${k === medio ? 'checked' : ''}><span>${v}</span></label>`).join('')}</div></div>
@@ -1173,7 +1173,7 @@ function formHTML(r, isTpl) {
     <div class="err" id="err"></div>
     <div class="acts"><button type="button" class="btn sec" data-act="cerrar">Cancelar</button><button class="btn">Guardar</button></div>
     ${!isTpl && r.id && r.tipo === 'gasto' && !r.pagoId ? `<button type="button" class="btn sec" data-act="dividir-mov" data-id="${esc(r.id)}">÷ Dividir con otra persona</button>` : ''}
-    ${!isTpl && r.id && esCredito(r) && !r.pagoId ? `<button type="button" class="btn sec" data-act="convertir-fijo" data-id="${esc(r.id)}">Convertir en pago fijo mensual</button>` : ''}
+    ${!isTpl && r.id && esCredito(r) && !r.pagoId ? `<button type="button" class="btn sec" data-act="convertir-fijo" data-id="${esc(r.id)}">Convertir en pago fijo</button>` : ''}
     ${r.id ? `<button type="button" class="btn danger" data-act="${isTpl ? 'borrar-atajo' : 'borrar-mov'}" data-id="${esc(r.id)}">${!isTpl && (r.pagoId || r.pagoDeuda || r.reembolso) ? 'Quitar pagado (eliminar este pago)' : 'Eliminar'}</button>` : ''}
     <datalist id="dl-cat">${cats.map(c => `<option value="${esc(c)}">`).join('')}</datalist>
     <datalist id="dl-per">${pers.map(c => `<option value="${esc(c)}">`).join('')}</datalist>
@@ -1194,11 +1194,12 @@ async function guardarTarjeta(f) {
 }
 function pagoFormHTML(r) {
   const tipo = r.tipo || 'gasto', medio = r.medio || 'debito';
-  const tipos = { gasto: TIPOS.gasto, pago_tarjeta: TIPOS.pago_tarjeta, transferencia: TIPOS.transferencia };
+  // El pago mensual de una tarjeta se crea desde la tarjeta: aquí solo aparece al editarlo
+  const tipos = { gasto: TIPOS.gasto, transferencia: TIPOS.transferencia, ...(tipo === 'pago_tarjeta' ? { pago_tarjeta: TIPOS.pago_tarjeta } : {}) };
   const cats = [...new Set([...CATEGORIAS, ...movs().map(x => x.categoria).filter(Boolean)])];
   return `<form id="f-pago" data-id="${esc(r.id || '')}" autocomplete="off">
-    <h2>${r.id ? 'Editar pago recurrente' : 'Nuevo pago recurrente'}</h2>
-    <label>Nombre<input name="nombre" required maxlength="40" value="${esc(r.nombre || '')}" placeholder="Ej: Tarjeta de crédito, Arriendo"></label>
+    <h2>${r.tipo === 'pago_tarjeta' ? (r.id ? 'Editar pago de tarjeta' : 'Pago mensual de la tarjeta') : r.id ? 'Editar pago fijo' : 'Nuevo pago fijo'}</h2>
+    <label>Nombre<input name="nombre" required maxlength="40" value="${esc(r.nombre || '')}" placeholder="Ej: Arriendo, luz, colegio"></label>
     <label>Día de vencimiento (1 a 31)<input name="dia" type="number" min="1" max="31" step="1" inputmode="numeric" required value="${esc(r.dia || '')}" placeholder="Ej: 5"></label>
     <div class="seg">${Object.entries(tipos).map(([k, v]) => `<label><input type="radio" name="tipo" value="${k}" ${k === tipo ? 'checked' : ''}><span>${v}</span></label>`).join('')}</div>
     <label>Monto (vacío si cambia cada mes)<input name="monto" class="big" inputmode="numeric" value="${r.monto ? fmtNum(r.monto) : ''}" placeholder="$0"></label>
@@ -1243,7 +1244,7 @@ async function guardarPago(f) {
   if (tarjetaId) rec.tarjetaId = tarjetaId;
   const otro = tipo === 'pago_tarjeta' && tarjetaId && pagoDeTarjeta(tarjetaId);
   if (otro && otro.id !== id) throw new Error(`Esta tarjeta ya tiene su pago mensual ("${otro.nombre}"). Si es una compra, elige Gasto.`);
-  await saveRec(rec); S.pagosVista = esPagoTC(rec) ? 'tarjetas' : 'recurrentes'; closeSheet(); renderMain(); toast('Pago recurrente guardado');
+  await saveRec(rec); S.pagosVista = esPagoTC(rec) ? 'tarjetas' : 'recurrentes'; closeSheet(); renderMain(); toast(rec.tipo === 'pago_tarjeta' ? 'Pago de tarjeta guardado' : 'Pago fijo guardado');
 }
 async function pagarPago(id) {
   const p = S.items.get(id); if (!p) return;
@@ -1612,7 +1613,7 @@ document.addEventListener('click', async e => {
       case 'pagar': await pagarPago(el.dataset.id); break;
       case 'ver-pagado': abrirPagado(el.dataset.id, el.dataset.mes); break;
       case 'quitar-pagado': await quitarPagado(el.dataset.id, el.dataset.mes); break;
-      case 'borrar-pago': if (await confirmar('¿Eliminar pago recurrente?', 'Los movimientos ya registrados no se borran.', 'Eliminar', true)) { await delRec(el.dataset.id); renderMain(); } break;
+      case 'borrar-pago': if (await confirmar('¿Eliminar este pago?', 'Los movimientos ya registrados no se borran.', 'Eliminar', true)) { await delRec(el.dataset.id); renderMain(); } break;
       case 'borrar-mov': {
         const m = S.items.get(el.dataset.id); closeSheet(); const borrados = await eliminarConCuotas(m); renderMain();
         toast(borrados.length > 1 ? `Pago eliminado y ${borrados.length - 1} cuota${borrados.length === 2 ? '' : 's'} sin marcar` : 'Movimiento eliminado', { label: 'Deshacer', fn: async () => { for (const x of borrados) await saveRec(x); renderMain(); } }, 6000); break;
