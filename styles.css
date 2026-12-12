@@ -177,3 +177,34 @@ input.big{font-size:30px;font-weight:800;padding:14px;text-align:center}
 .foto-btn{margin:0 0 6px;cursor:pointer}
 .foto-btn.ocupado{opacity:.6;pointer-events:none}
 #foto-estado{margin:4px 0 10px}
+
+/* Inicio: la cuenta del mes se lee como una liquidación, de arriba hacia abajo */
+.cuenta{padding:18px 18px 14px}
+.cuenta .linea{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:7px 0;font-size:16px}
+.cuenta .linea>span{color:var(--mut)}
+.cuenta .linea small{display:block;font-size:13px;margin-top:1px}
+.cuenta .linea b{font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.cuenta .linea.total{border-top:2px solid var(--line);margin-top:8px;padding-top:14px}
+.cuenta .linea.total>span{color:var(--tx);font-size:18px;font-weight:800}
+.cuenta .linea.total b{font-size:34px;font-weight:800;letter-spacing:-.01em}
+.cuenta details{margin-top:8px;font-size:14px}
+.cuenta summary{color:var(--acc);font-weight:700;padding:8px 0;cursor:pointer;list-style-position:inside}
+.cuenta ul{margin:4px 0 6px;padding-left:18px;color:var(--mut)}
+.cuenta li{margin:6px 0}
+.cuenta li b{color:var(--tx)}
+.porpagar h3{margin:0}
+.porpagar>.bar-l{align-items:baseline;font-size:18px;margin-bottom:10px}
+.porpagar>.bar-l b{font-variant-numeric:tabular-nums}
+.prog{height:10px;background:var(--card2);border-radius:6px;overflow:hidden}
+.prog div{height:100%;background:var(--ok);border-radius:6px}
+.porpagar>p{margin:8px 0 6px}
+.fila-pp{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:12px 0;border-top:1px solid var(--line);min-height:56px}
+.fila-pp .punto{width:12px;height:12px;border-radius:50%;background:var(--tc);flex:none}
+.fila-pp .punto.vacio{background:none;border:2px solid var(--mut)}
+.fila-pp .tx{flex:1;min-width:0}
+.fila-pp .tx b{display:block;font-weight:700}
+.fila-pp .tx small{display:block;font-size:13px;margin-top:1px}
+.fila-pp .tx small.mut{color:var(--mut)}
+.fila-pp .am{font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
+.fila-pp.aviso .tx b{color:var(--bad)}
+.fila-pp.aviso .tx small{color:var(--mut)}

@@ -652,67 +652,71 @@ function rendimientos() {
   return out;
 }
 
+// Inicio: todo lo que se paga en el mes, con cuánto va pagado. Cada fila lleva a su pestaña de Pagos.
+function seccionPorPagar(m) {
+  const pp = porPagarDelMes(m), filas = [], h = hoy();
+  const fecha = d => `${+d.slice(8, 10)}/${+d.slice(5, 7)}`;
+  for (const t of [...tarjetas().map(t => ({ id: t.id, nombre: t.nombre })), { id: '', nombre: 'Sin tarjeta asignada' }]) {
+    const q = t.id && pagoDeTarjeta(t.id), falta = t.id ? faltaTarjeta(t.id, m) : Math.max(0, deudaTarjeta('')), pagado = q ? pagadoEnMes(q, m) : 0;
+    if (!falta && !pagado) continue;
+    const vence = q && pagoVisible(q, m) ? vencimiento(q, m) : '';
+    const estado = !falta ? ['ok', 'Pagada'] : vence && vence < h ? ['bad', `Venció el ${fecha(vence)}`] : vence ? ['mut', `Vence el ${fecha(vence)}`] : ['mut', 'Sin fecha de pago'];
+    filas.push({ sub: 'tarjetas', color: colorTarjeta(t.id), nombre: t.nombre, estado, monto: falta });
+  }
+  const fijos = resumenPagos(m).lista.filter(x => !esPagoTC(x.p)), fijosPend = fijos.filter(x => !x.mov);
+  if (fijos.length) filas.push({ sub: 'recurrentes', nombre: 'Fijos', estado: fijosPend.length ? ['mut', `${fijosPend.length} de ${fijos.length} por pagar`] : ['ok', 'Todos pagados'], monto: pp.rec });
+  const deudas = cuentaDeudas(m).filter(c => c.delMes.length || c.pagosMes.length);
+  if (deudas.length) filas.push({ sub: 'yodebo', nombre: 'Yo debo', estado: pp.yo ? ['mut', deudas.map(c => c.t.nombre.split(' ')[0]).join(', ')] : ['ok', 'Al día'], monto: pp.yo });
+  if (!filas.length) return '';
+  const total = pp.pagado + pp.total, pct = total ? Math.round(pp.pagado / total * 100) : 100;
+  const atrasado = [...atrasados(m), ...atrasadosDeuda(m)].reduce((a, x) => a + x.falta, 0);
+  return `<section class="card porpagar" aria-label="Por pagar este mes">
+    <div class="bar-l"><h3>Por pagar</h3><b class="${pp.total ? 'bad' : 'ok'}">${pp.total ? clp(pp.total) : 'Todo pagado'}</b></div>
+    <div class="prog" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-label="Pagado"><div style="width:${pct}%"></div></div>
+    <p class="mut small">Pagado ${clp(pp.pagado)} de ${clp(total)}${pp.variables ? `. ${pp.variables} sin monto fijo` : ''}</p>
+    ${filas.map(f => `<button class="fila-pp ${f.color || ''}" data-act="ir-pagos" data-sub="${f.sub}">
+      <i class="${f.color ? 'punto' : 'punto vacio'}" aria-hidden="true"></i>
+      <span class="tx"><b>${esc(f.nombre)}</b><small class="${f.estado[0]}">${esc(f.estado[1])}</small></span>
+      <span class="am">${f.monto ? clp(f.monto) : ''}</span></button>`).join('')}
+    ${atrasado ? `<button class="fila-pp aviso" data-act="ir-pagos" data-sub="tarjetas"><span class="tx"><b>Atrasado de meses anteriores</b><small>No está sumado arriba</small></span><span class="am bad">${clp(atrasado)}</span></button>` : ''}
+  </section>`;
+}
+
 const VIEWS = {
   inicio() {
-    const ms = delMes(S.mes);
-    const pendRec = pendientesRecurrentes(S.mes), gPend = pendRec.filter(x => x.tipo === 'gasto'), tPend = pendRec.filter(x => x.tipo === 'transferencia');
-    const gastos = [...gastosDelMes(S.mes), ...gPend], ingresos = ms.filter(x => x.tipo === 'ingreso' && !x.reembolso), reembolsos = ms.filter(x => x.reembolso),
-      transf = [...ms.filter(x => x.tipo === 'transferencia' && !x.pagoDeuda), ...tPend], pagos = ms.filter(x => x.tipo === 'pago_tarjeta');
-    const GP = sum(gPend), TP = sum(tPend), pp = porPagarDelMes(S.mes);
-    const G = sum(gastos), I = sum(ingresos), T = sum(transf), P = sum(pagos);
-    const credMes = sum(gastos.filter(x => x.medio === 'credito'));
-    const detalle = detalleTarjetas(S.mes), deuda = detalle.reduce((a, t) => a + Math.max(0, t.deuda), 0);
-    const atraso = atrasados(S.mes).filter(a => a.p.tipo === 'pago_tarjeta' || esCargoTarjeta(a.p));
-    const rp = resumenPagos(S.mes);
-    // Lo que te deben de los gastos del mes no es gasto tuyo: suma al balance de ese mes, te lo hayan pagado o no.
-    // Los pagos recibidos no se suman aparte, para no contarlos dos veces.
-    const cp = cuentaPersonas(S.mes), MD = cp.reduce((a, c) => a + sum(c.delMes), 0), MDpend = cp.reduce((a, c) => a + Math.max(0, c.mes), 0);
-    const R = sum(reembolsos), bal = I + MD - G - T;
-    // Lo que queda después de pagar todo lo del mes: aquí sí cuenta lo que las tarjetas arrastran de meses anteriores
-    const queda = I + MD - salidasDelMes(S.mes);
-    const ben = gastos.filter(x => isBencina(x.categoria));
-    const litros = ben.reduce((a, x) => a + (+x.litros || 0), 0);
-    const rend = rendimientos();
+    const m = S.mes, ms = delMes(m);
+    const pendRec = pendientesRecurrentes(m), gPend = pendRec.filter(x => x.tipo === 'gasto'), tPend = pendRec.filter(x => x.tipo === 'transferencia');
+    const gastos = [...gastosDelMes(m), ...gPend];
+    const ingresos = ms.filter(x => x.tipo === 'ingreso' && !x.reembolso), transf = [...ms.filter(x => x.tipo === 'transferencia' && !x.pagoDeuda), ...tPend];
+    const G = sum(gastos), I = sum(ingresos), T = sum(transf);
+    // Lo que te deben de los gastos del mes no es gasto tuyo: suma en ese mes, te lo hayan pagado o no
+    const cp = cuentaPersonas(m), MD = cp.reduce((a, c) => a + sum(c.delMes), 0), MDpend = cp.reduce((a, c) => a + Math.max(0, c.mes), 0);
+    const bal = I + MD - G - T, queda = I + MD - salidasDelMes(m);
+    const ben = gastos.filter(x => isBencina(x.categoria)), litros = ben.reduce((a, x) => a + (+x.litros || 0), 0), rend = rendimientos();
     const ts = tpls();
+    const linea = (nombre, monto, signo, nota) => `<div class="linea"><span>${nombre}${nota ? `<small>${nota}</small>` : ''}</span><b>${signo}${clp(monto)}</b></div>`;
+    const kmL = v => v.toLocaleString('es-CL', { maximumFractionDigits: 1 }) + ' km/l';
     return `
-      <div class="card"><div class="kpis">
-        <div class="kpi wide"><div class="mut small">Balance del mes</div><div class="v big ${bal < 0 ? 'bad' : 'ok'}">${clp(bal)}</div>${GP + TP ? `<div class="mut small">Ya descuenta ${clp(GP + TP)} de pagos que aún no marcas</div>` : ''}${MD ? `<div class="mut small">Suma ${clp(MD)} que te deben de gastos de este mes</div>` : ''}</div>
-        ${queda !== bal ? `<div class="kpi wide"><div class="mut small">Te queda después de pagar todo lo del mes</div><div class="v ${queda < 0 ? 'bad' : 'ok'}">${clp(queda)}</div>
-          <div class="mut small">Ingresos + lo que te deben − todo lo que pagas este mes. Difiere del balance en ${clp(Math.abs(bal - queda))} porque ${queda < bal ? 'pagas más de lo que gastaste este mes' : 'pagas menos de lo que gastaste este mes'}.</div></div>` : ''}
-        <div class="kpi"><div class="mut small">Gastos</div><div class="v">${clp(G)}</div>${GP ? `<div class="mut small">${clp(GP)} por pagar</div>` : ''}</div>
-        <div class="kpi"><div class="mut small">Ingresos</div><div class="v">${clp(I)}</div></div>
-        <div class="kpi"><div class="mut small">Transferencias</div><div class="v">${clp(T)}</div>${TP ? `<div class="mut small">${clp(TP)} por pagar</div>` : ''}</div>
-        <div class="kpi"><div class="mut small">Movimientos</div><div class="v">${ms.length}</div></div>
-        ${MD ? `<div class="kpi wide"><div class="mut small">Me deben este mes</div><div class="v ok">${clp(MD)}</div><div class="mut small">${MDpend ? `${clp(MDpend)} aún por recibir` : 'Ya te pagaron todo'}</div></div>` : ''}
-        ${R ? `<div class="kpi wide"><div class="mut small">Pagos recibidos este mes</div><div class="v">${clp(R)}</div><div class="mut small">Ya están dentro de lo que te deben, no se suman de nuevo</div></div>` : ''}
-        <div class="kpi wide"><div class="mut small">Falta pagar este mes</div><div class="v ${pp.total ? 'bad' : 'ok'}">${clp(pp.total)}</div>
-          <div class="mut small">${[pp.tarj && `Tarjetas ${clp(pp.tarj)}`, pp.rec && `Recurrentes ${clp(pp.rec)}`, pp.yo && `Yo debo ${clp(pp.yo)}`].filter(Boolean).join(' · ') || 'Todo pagado'}${pp.variables ? ` · ${pp.variables} sin monto fijo` : ''}</div></div>
-      </div></div>
-      ${rp.lista.length ? `<div class="card"><h3>Pagos del mes</h3>
-        <p class="small">${rp.pend.length ? `<b>${rp.pend.length} pendiente${rp.pend.length === 1 ? '' : 's'}</b>${rp.porPagar ? ` · ${clp(rp.porPagar)}` : ''}${rp.variables ? ` · ${rp.variables} sin monto fijo` : ''}` : '<span class="ok">✓ Todos pagados</span>'}</p>
-        ${rp.pend.slice(0, 3).map(({ p }) => { const [c, t] = estadoPago(p, S.mes); return `<div class="bar-l small"><span>${esc(p.nombre)}</span><span class="${c}">${esc(t)}</span></div>`; }).join('')}
-        <button class="link" data-act="tab" data-v="pagos">Ver pagos</button></div>` : ''}
-      <div class="card"><h3>Atajos</h3>
-        ${ts.length ? `<div class="atajos">${ts.slice(0, 9).map(t => `<button class="atajo" data-act="usar" data-id="${t.id}"><b>${esc(t.nombre)}</b><span>${t.monto ? clp(t.monto) : 'ingresar monto'}</span></button>`).join('')}</div>`
-          : `<p class="mut small">Crea atajos para lo que repites (bencina, una transferencia fija…) y regístralo con un toque.</p>`}
-      </div>
-      <div class="card"><h3>Tarjeta de crédito</h3><div class="kpis">
-        <div class="kpi"><div class="mut small">Compras y cuotas del mes</div><div class="v">${clp(credMes)}</div></div>
-        <div class="kpi"><div class="mut small">Pagado este mes</div><div class="v">${clp(P)}</div></div>
-        <div class="kpi wide"><div class="mut small">Por pagar este mes</div><div class="v ${deuda > 0 ? 'bad' : ''}">${clp(deuda)}</div></div>
-        ${atraso.length ? `<div class="kpi wide"><div class="mut small">Atrasado de meses anteriores</div><div class="v bad">${clp(atraso.reduce((a, x) => a + x.falta, 0))}</div><div class="mut small">${esc(textoAtrasados(atraso))}</div></div>` : ''}
-      </div>${detalle.map(t => `<div class="tarj"><div class="bar-l"><b>${esc(t.nombre)}</b><span class="${t.deuda > 0 ? 'bad' : ''}">${clp(t.deuda)}</span></div>
-        <div class="mut small">Compras y cuotas ${clp(t.compras)} · Pagado ${clp(t.pagado)}</div></div>`).join('')}
-      <p class="mut small">Todo lo de la tarjeta cuenta como gasto del mes en que se cobra. Si importaste su estado de cuenta, cuenta por el total facturado, incluido lo que quedó de meses anteriores. El pago de la tarjeta no se vuelve a contar como gasto.</p></div>
-      ${gastos.length ? `<div class="card"><h3>Gastos por categoría</h3>${bars(group(gastos, x => x.categoria || 'Otros'), G)}</div>` : ''}
-      ${GP ? `<p class="mut small" style="margin:-4px 4px 12px">Los gastos incluyen los pagos recurrentes del mes aunque aún no los marques como pagados.</p>` : ''}
-      ${transf.length ? `<div class="card"><h3>Transferencias por persona</h3>${bars(group(transf, x => x.persona || 'Sin nombre'), T)}</div>` : ''}
-      ${ben.length || rend.length ? `<div class="card"><h3>⛽ Bencina</h3><div class="kpis">
-        <div class="kpi"><div class="mut small">Gastado en el mes</div><div class="v">${clp(sum(ben))}</div></div>
-        <div class="kpi"><div class="mut small">Litros del mes</div><div class="v">${litros ? litros.toLocaleString('es-CL', { maximumFractionDigits: 1 }) : '—'}</div></div>
-        <div class="kpi"><div class="mut small">Último rendimiento</div><div class="v">${rend.length ? rend[rend.length - 1].toLocaleString('es-CL', { maximumFractionDigits: 1 }) + ' km/l' : '—'}</div></div>
-        <div class="kpi"><div class="mut small">Promedio</div><div class="v">${rend.length ? (rend.reduce((a, b) => a + b, 0) / rend.length).toLocaleString('es-CL', { maximumFractionDigits: 1 }) + ' km/l' : '—'}</div></div>
-      </div><p class="mut small">Para el rendimiento, anota litros y kilometraje llenando el estanque completo cada vez.</p></div>` : ''}`;
+      <section class="card cuenta" aria-label="Cuenta del mes">
+        ${linea('Ingresos', I, '')}
+        ${MD ? linea('Te deben', MD, '+ ', MDpend === MD ? 'Aún no te pagan' : MDpend ? `Falta recibir ${clp(MDpend)}` : 'Ya te pagaron todo') : ''}
+        ${linea('Gastos del mes', G, '− ')}
+        ${T ? linea('Transferencias', T, '− ') : ''}
+        <div class="linea total"><span>Te queda</span><b class="${bal < 0 ? 'bad' : 'ok'}">${clp(bal)}</b></div>
+        ${queda !== bal ? `<p class="mut small">Pagando todo lo que vence este mes te quedan ${clp(queda)}.</p>` : ''}
+        <details><summary>¿Qué cuenta aquí?</summary><ul>
+          <li><b>Gastos del mes:</b> tus compras, las cuotas y cargos de cada tarjeta que se cobran este mes, tus fijos (aunque no los hayas marcado) y lo que debes a otras personas.</li>
+          <li><b>Te deben:</b> la parte de otras personas en tus gastos de este mes. Cuenta aunque todavía no te paguen.</li>
+          <li>Lo que pagas a la tarjeta no se vuelve a contar: sus compras ya están en Gastos.</li>
+        </ul></details>
+      </section>
+      ${seccionPorPagar(m)}
+      ${ts.length ? `<section class="card"><h3>Atajos</h3><div class="atajos">${ts.slice(0, 9).map(t => `<button class="atajo" data-act="usar" data-id="${t.id}"><b>${esc(t.nombre)}</b><span>${t.monto ? clp(t.monto) : 'Ingresar monto'}</span></button>`).join('')}</div></section>` : ''}
+      ${gastos.length ? `<section class="card"><h3>Gastos por categoría</h3>${bars(group(gastos, x => x.categoria || 'Otros'), G)}</section>` : ''}
+      ${litros || rend.length ? `<section class="card"><h3>Bencina</h3><div class="kpis">
+        <div class="kpi"><div class="mut small">Este mes</div><div class="v">${clp(sum(ben))}</div>${litros ? `<div class="mut small">${litros.toLocaleString('es-CL', { maximumFractionDigits: 1 })} litros</div>` : ''}</div>
+        ${rend.length ? `<div class="kpi"><div class="mut small">Rendimiento</div><div class="v">${kmL(rend[rend.length - 1])}</div><div class="mut small">Promedio ${kmL(rend.reduce((a, b) => a + b, 0) / rend.length)}</div></div>` : ''}
+      </div></section>` : ''}`;
   },
   movimientos() {
     const filtro = S.filtroMedio || '';
@@ -1562,6 +1566,7 @@ document.addEventListener('click', async e => {
       case 'cf-no': S.cfRes && S.cfRes(false); break;
       case 'cf-si': S.cfRes && S.cfRes(true); break;
       case 'tab': S.view = el.dataset.v; renderMain(); window.scrollTo(0, 0); break;
+      case 'ir-pagos': S.view = 'pagos'; S.pagosVista = el.dataset.sub; renderMain(); window.scrollTo(0, 0); break;
       case 'mes': S.mes = shiftMes(S.mes, +el.dataset.d); renderMain(); break;
       case 'nuevo': abrirForm(); break;
       case 'dividir-mov': abrirDividir('mov', el.dataset.id); break;
