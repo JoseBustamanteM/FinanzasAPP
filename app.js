@@ -63,7 +63,7 @@ async function delRec(id) {
 }
 // Cálculos compartidos con el conector MCP (supabase/functions/_shared/nucleo.js)
 const {
-  movs, tpls, delMes, tarjetas, nombreTarjeta, claveTarjeta, esCredito, deudaTarjeta, detalleTarjetas, resolverTarjeta, mesFacturacion, opcionesMes, pagos, pagoMov, vencimiento, cuotaDelMes, ultimoMesCuota, textoCuota, pagoVisible, montoPago, mesDePagoCompra, mesDeGasto, esMarcaDeTarjeta, comprasTarjeta, esPagoTC, mismoNombre, palabras, GENERICAS, nombreParecido, PLATAFORMAS, fijoIgual, personas, nombrePersona, parteMonto, partesDe, totalDivPago, textoDiv, cargosDivididos, mesReembolso, cuentaPersonas, repartirAtrasado, pagoDeTarjeta, esCargoTarjeta, enTarjeta, cargosPendientes, pagadoEnMes, saldoTarjeta, porPagarMes, faltaTarjeta, atrasados, deudas, deudasDelMes, nombreDeuda, mesPagoDeuda, pagosDeuda, faltaDeudaMes, atrasosDeuda, cuentaDeudas, atrasadosDeuda, gastosDelMes, resumenPagos, porPagarDelMes, salidasDelMes, pendientesRecurrentes, registrarPagoTarjeta, mensajePagoTarjeta, eliminarConCuotas, estadoPago,
+  resumenMes, filasPorPagar, lineasDelMes, movs, tpls, delMes, tarjetas, nombreTarjeta, claveTarjeta, esCredito, deudaTarjeta, detalleTarjetas, resolverTarjeta, mesFacturacion, opcionesMes, pagos, pagoMov, vencimiento, cuotaDelMes, ultimoMesCuota, textoCuota, pagoVisible, montoPago, mesDePagoCompra, mesDeGasto, esMarcaDeTarjeta, comprasTarjeta, esPagoTC, mismoNombre, palabras, GENERICAS, nombreParecido, PLATAFORMAS, fijoIgual, personas, nombrePersona, parteMonto, partesDe, totalDivPago, textoDiv, cargosDivididos, mesReembolso, cuentaPersonas, repartirAtrasado, pagoDeTarjeta, esCargoTarjeta, enTarjeta, cargosPendientes, pagadoEnMes, saldoTarjeta, porPagarMes, faltaTarjeta, atrasados, deudas, deudasDelMes, nombreDeuda, mesPagoDeuda, pagosDeuda, faltaDeudaMes, atrasosDeuda, cuentaDeudas, atrasadosDeuda, gastosDelMes, resumenPagos, porPagarDelMes, salidasDelMes, pendientesRecurrentes, registrarPagoTarjeta, mensajePagoTarjeta, eliminarConCuotas, estadoPago,
 } = FinNucleo.crear(S, { saveRec: o => saveRec(o), delRec: id => delRec(id) });
 
 // ---------- Supabase Auth + REST (sin librerías externas)
@@ -344,22 +344,9 @@ function rendimientos() {
 
 // Inicio: todo lo que se paga en el mes, con cuánto va pagado. Cada fila lleva a su pestaña de Pagos.
 function seccionPorPagar(m) {
-  const pp = porPagarDelMes(m), filas = [], h = hoy();
-  const fecha = d => `${+d.slice(8, 10)}/${+d.slice(5, 7)}`;
-  for (const t of [...tarjetas().map(t => ({ id: t.id, nombre: t.nombre })), { id: '', nombre: 'Sin tarjeta asignada' }]) {
-    const q = t.id && pagoDeTarjeta(t.id), falta = t.id ? faltaTarjeta(t.id, m) : Math.max(0, deudaTarjeta('')), pagado = q ? pagadoEnMes(q, m) : 0;
-    if (!falta && !pagado) continue;
-    const vence = q && pagoVisible(q, m) ? vencimiento(q, m) : '';
-    const estado = !falta ? ['ok', 'Pagada'] : vence && vence < h ? ['bad', `Venció el ${fecha(vence)}`] : vence ? ['mut', `Vence el ${fecha(vence)}`] : ['mut', 'Sin fecha de pago'];
-    filas.push({ sub: 'tarjetas', color: colorTarjeta(t.id), nombre: t.nombre, estado, monto: falta });
-  }
-  const fijos = resumenPagos(m).lista.filter(x => !esPagoTC(x.p)), fijosPend = fijos.filter(x => !x.mov);
-  if (fijos.length) filas.push({ sub: 'recurrentes', nombre: 'Fijos', estado: fijosPend.length ? ['mut', `${fijosPend.length} de ${fijos.length} por pagar`] : ['ok', 'Todos pagados'], monto: pp.rec });
-  const deudas = cuentaDeudas(m).filter(c => c.delMes.length || c.pagosMes.length);
-  if (deudas.length) filas.push({ sub: 'yodebo', nombre: 'Yo debo', estado: pp.yo ? ['mut', deudas.map(c => c.t.nombre.split(' ')[0]).join(', ')] : ['ok', 'Al día'], monto: pp.yo });
+  const { filas: datos, pp, total, pct, atrasado } = filasPorPagar(m);
+  const filas = datos.map(f => ({ ...f, color: f.tipo === 'tarjeta' ? colorTarjeta(f.tarjetaId) : '' }));
   if (!filas.length) return '';
-  const total = pp.pagado + pp.total, pct = total ? Math.round(pp.pagado / total * 100) : 100;
-  const atrasado = [...atrasados(m), ...atrasadosDeuda(m)].reduce((a, x) => a + x.falta, 0);
   return `<section class="card porpagar" aria-label="Por pagar este mes">
     <div class="bar-l"><h3>Por pagar</h3><b class="${pp.total ? 'bad' : 'ok'}">${pp.total ? clp(pp.total) : 'Todo pagado'}</b></div>
     <div class="prog" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-label="Pagado"><div style="width:${pct}%"></div></div>
@@ -374,14 +361,7 @@ function seccionPorPagar(m) {
 
 const VIEWS = {
   inicio() {
-    const m = S.mes, ms = delMes(m);
-    const pendRec = pendientesRecurrentes(m), gPend = pendRec.filter(x => x.tipo === 'gasto'), tPend = pendRec.filter(x => x.tipo === 'transferencia');
-    const gastos = [...gastosDelMes(m), ...gPend];
-    const ingresos = ms.filter(x => x.tipo === 'ingreso' && !x.reembolso), transf = [...ms.filter(x => x.tipo === 'transferencia' && !x.pagoDeuda), ...tPend];
-    const G = sum(gastos), I = sum(ingresos), T = sum(transf);
-    // Lo que te deben de los gastos del mes no es gasto tuyo: suma en ese mes, te lo hayan pagado o no
-    const cp = cuentaPersonas(m), MD = cp.reduce((a, c) => a + sum(c.delMes), 0), MDpend = cp.reduce((a, c) => a + Math.max(0, c.mes), 0);
-    const bal = I + MD - G - T, queda = I + MD - salidasDelMes(m);
+    const m = S.mes, { gastos, G, I, T, MD, MDpend, bal, queda } = resumenMes(m);
     const ben = gastos.filter(x => isBencina(x.categoria)), litros = ben.reduce((a, x) => a + (+x.litros || 0), 0), rend = rendimientos();
     const ts = tpls();
     const linea = (nombre, monto, signo, nota) => `<div class="linea"><span>${nombre}${nota ? `<small>${nota}</small>` : ''}</span><b>${signo}${clp(monto)}</b></div>`;
@@ -410,22 +390,7 @@ const VIEWS = {
   },
   movimientos() {
     const m = S.mes, filtro = S.filtroMedio || '';
-    const conMedio = medio => !filtro || (medio || 'debito') === filtro;
-    // Lo registrado que cuenta este mes, día a día. Las compras con crédito aparecen en el mes en que se cobran.
-    const registrados = movs().filter(x => (x.tipo === 'gasto' ? mesDeGasto(x) : (x.fecha || '').slice(0, 7)) === m && !esMarcaDeTarjeta(x))
-      .filter(x => !filtro || (x.tipo === 'gasto' && conMedio(x.medio)))
-      .sort((a, b) => (b.fecha || '').localeCompare(a.fecha || '') || (b.mod || 0) - (a.mod || 0));
-    // Lo que suma a los gastos sin ser un movimiento registrado
-    const tarjetaOk = !filtro || filtro === 'credito';
-    const cuotas = tarjetaOk ? pagos().filter(p => esCargoTarjeta(p) && pagoVisible(p, m)) : [];
-    const ajustes = tarjetaOk ? gastosDelMes(m).filter(x => x.ajuste) : [];
-    const fijos = resumenPagos(m).pend.filter(x => x.p.tipo !== 'pago_tarjeta' && !esCargoTarjeta(x.p) && !x.mov && montoPago(x.p, m) && (x.p.tipo === 'gasto' ? conMedio(x.p.medio) : !filtro));
-    const deudas = filtro ? [] : deudasDelMes(m);
-    const montoCuota = p => pagoMov(p, m)?.monto || p.monto;
-    const G = sum(registrados.filter(x => x.tipo === 'gasto')) + cuotas.reduce((a, p) => a + montoCuota(p), 0) + sum(ajustes)
-      + fijos.filter(x => x.p.tipo === 'gasto').reduce((a, x) => a + montoPago(x.p, m), 0) + sum(deudas);
-    const I = sum(registrados.filter(x => x.tipo === 'ingreso' && !x.reembolso));
-    const T = sum(registrados.filter(x => x.tipo === 'transferencia' && !x.pagoDeuda)) + fijos.filter(x => x.p.tipo === 'transferencia').reduce((a, x) => a + montoPago(x.p, m), 0);
+    const { registrados, cuotas, ajustes, fijos, deudas, montoCuota, G, I, T } = lineasDelMes(m, filtro);
     let html = `<div class="vistas">${Object.entries({ '': 'Todos', ...MEDIOS }).map(([k, v]) => `<button class="vista ${k === filtro ? 'on' : ''}" data-act="filtro-medio" data-v="${k}">${v}</button>`).join('')}</div>
       <section class="card"><div class="kpis">
         <div class="kpi"><div class="mut small">${filtro ? `Gastos con ${MEDIOS[filtro].toLowerCase()}` : 'Gastos del mes'}</div><div class="v">${clp(G)}</div></div>

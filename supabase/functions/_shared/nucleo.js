@@ -330,7 +330,61 @@ globalThis.FinNucleo = (() => {
       return n <= 3 ? ['warn', `Vence en ${n} día${n === 1 ? '' : 's'}`] : ['mut', `Vence el ${dia}/${+v.slice(5, 7)}`];
     }
 
-    return { movs, tpls, delMes, tarjetas, nombreTarjeta, claveTarjeta, esCredito, deudaTarjeta, detalleTarjetas, resolverTarjeta, mesFacturacion, opcionesMes, pagos, pagoMov, vencimiento, cuotaDelMes, ultimoMesCuota, textoCuota, pagoVisible, montoPago, mesDePagoCompra, mesDeGasto, esMarcaDeTarjeta, comprasTarjeta, esPagoTC, mismoNombre, palabras, GENERICAS, nombreParecido, PLATAFORMAS, fijoIgual, personas, nombrePersona, parteMonto, partesDe, totalDivPago, textoDiv, cargosDivididos, mesReembolso, cuentaPersonas, repartirAtrasado, pagoDeTarjeta, esCargoTarjeta, enTarjeta, cargosPendientes, pagadoEnMes, saldoTarjeta, porPagarMes, faltaTarjeta, atrasados, deudas, deudasDelMes, nombreDeuda, mesPagoDeuda, pagosDeuda, faltaDeudaMes, atrasosDeuda, cuentaDeudas, atrasadosDeuda, gastosDelMes, resumenPagos, porPagarDelMes, salidasDelMes, pendientesRecurrentes, registrarPagoTarjeta, mensajePagoTarjeta, eliminarConCuotas, estadoPago };
+
+    // ---------- Lo que muestran Inicio, Por pagar y Movimientos (la app y el conector usan lo mismo)
+    // La cuenta del mes: ingresos + lo que te deben − gastos − transferencias
+    function resumenMes(m) {
+      const ms = delMes(m);
+      const pendRec = pendientesRecurrentes(m), gPend = pendRec.filter(x => x.tipo === 'gasto'), tPend = pendRec.filter(x => x.tipo === 'transferencia');
+      const gastos = [...gastosDelMes(m), ...gPend];
+      const ingresos = ms.filter(x => x.tipo === 'ingreso' && !x.reembolso), transf = [...ms.filter(x => x.tipo === 'transferencia' && !x.pagoDeuda), ...tPend];
+      // Lo que te deben de los gastos del mes no es gasto tuyo: suma en ese mes, te lo hayan pagado o no
+      const cp = cuentaPersonas(m), MD = cp.reduce((a, c) => a + sum(c.delMes), 0), MDpend = cp.reduce((a, c) => a + Math.max(0, c.mes), 0);
+      const G = sum(gastos), I = sum(ingresos), T = sum(transf);
+      return { gastos, ingresos, transf, G, I, T, GP: sum(gPend), TP: sum(tPend), MD, MDpend, bal: I + MD - G - T, queda: I + MD - salidasDelMes(m) };
+    }
+    // Por pagar, fila por fila: cada tarjeta, los fijos y lo que debes a otros
+    function filasPorPagar(m) {
+      const pp = porPagarDelMes(m), filas = [], h = hoy();
+      const fecha = d => `${+d.slice(8, 10)}/${+d.slice(5, 7)}`;
+      for (const t of [...tarjetas().map(t => ({ id: t.id, nombre: t.nombre })), { id: '', nombre: 'Sin tarjeta asignada' }]) {
+        const q = t.id && pagoDeTarjeta(t.id), falta = t.id ? faltaTarjeta(t.id, m) : Math.max(0, deudaTarjeta('')), pagado = q ? pagadoEnMes(q, m) : 0;
+        if (!falta && !pagado) continue;
+        const vence = q && pagoVisible(q, m) ? vencimiento(q, m) : '';
+        const estado = !falta ? ['ok', 'Pagada'] : vence && vence < h ? ['bad', `Venció el ${fecha(vence)}`] : vence ? ['mut', `Vence el ${fecha(vence)}`] : ['mut', 'Sin fecha de pago'];
+        filas.push({ tipo: 'tarjeta', sub: 'tarjetas', tarjetaId: t.id, nombre: t.nombre, estado, monto: falta, pagado, vence });
+      }
+      const fijos = resumenPagos(m).lista.filter(x => !esPagoTC(x.p)), fijosPend = fijos.filter(x => !x.mov);
+      if (fijos.length) filas.push({ tipo: 'fijos', sub: 'recurrentes', nombre: 'Fijos', estado: fijosPend.length ? ['mut', `${fijosPend.length} de ${fijos.length} por pagar`] : ['ok', 'Todos pagados'], monto: pp.rec,
+        detalle: fijosPend.map(x => ({ id: x.p.id, nombre: x.p.nombre, monto: montoPago(x.p, m), vence: vencimiento(x.p, m) })) });
+      const deudas = cuentaDeudas(m).filter(c => c.delMes.length || c.pagosMes.length);
+      if (deudas.length) filas.push({ tipo: 'yodebo', sub: 'yodebo', nombre: 'Yo debo', estado: pp.yo ? ['mut', deudas.map(c => c.t.nombre.split(' ')[0]).join(', ')] : ['ok', 'Al día'], monto: pp.yo,
+        detalle: deudas.map(c => ({ persona: c.t.nombre, monto: Math.max(0, c.mes) })) });
+      const total = pp.pagado + pp.total, atrasos = [...atrasados(m), ...atrasadosDeuda(m)];
+      return { filas, pp, total, pct: total ? Math.round(pp.pagado / total * 100) : 100, atrasos, atrasado: atrasos.reduce((a, x) => a + x.falta, 0) };
+    }
+    // Todo lo que cuenta en el mes, separado como en Movimientos. filtro: '', 'debito', 'credito' o 'efectivo'
+    function lineasDelMes(m, filtro = '') {
+      const conMedio = medio => !filtro || (medio || 'debito') === filtro;
+      // Lo registrado que cuenta este mes. Las compras con crédito aparecen en el mes en que se cobran.
+      const registrados = movs().filter(x => (x.tipo === 'gasto' ? mesDeGasto(x) : (x.fecha || '').slice(0, 7)) === m && !esMarcaDeTarjeta(x))
+        .filter(x => !filtro || (x.tipo === 'gasto' && conMedio(x.medio)))
+        .sort((a, b) => (b.fecha || '').localeCompare(a.fecha || '') || (b.mod || 0) - (a.mod || 0));
+      // Lo que suma a los gastos sin ser un movimiento registrado
+      const tarjetaOk = !filtro || filtro === 'credito';
+      const cuotas = tarjetaOk ? pagos().filter(p => esCargoTarjeta(p) && pagoVisible(p, m)) : [];
+      const ajustes = tarjetaOk ? gastosDelMes(m).filter(x => x.ajuste) : [];
+      const fijos = resumenPagos(m).pend.filter(x => x.p.tipo !== 'pago_tarjeta' && !esCargoTarjeta(x.p) && !x.mov && montoPago(x.p, m) && (x.p.tipo === 'gasto' ? conMedio(x.p.medio) : !filtro));
+      const deudas = filtro ? [] : deudasDelMes(m);
+      const montoCuota = p => pagoMov(p, m)?.monto || p.monto;
+      const G = sum(registrados.filter(x => x.tipo === 'gasto')) + cuotas.reduce((a, p) => a + montoCuota(p), 0) + sum(ajustes)
+        + fijos.filter(x => x.p.tipo === 'gasto').reduce((a, x) => a + montoPago(x.p, m), 0) + sum(deudas);
+      const I = sum(registrados.filter(x => x.tipo === 'ingreso' && !x.reembolso));
+      const T = sum(registrados.filter(x => x.tipo === 'transferencia' && !x.pagoDeuda)) + fijos.filter(x => x.p.tipo === 'transferencia').reduce((a, x) => a + montoPago(x.p, m), 0);
+      return { registrados, cuotas, ajustes, fijos, deudas, montoCuota, G, I, T };
+    }
+
+    return { resumenMes, filasPorPagar, lineasDelMes, movs, tpls, delMes, tarjetas, nombreTarjeta, claveTarjeta, esCredito, deudaTarjeta, detalleTarjetas, resolverTarjeta, mesFacturacion, opcionesMes, pagos, pagoMov, vencimiento, cuotaDelMes, ultimoMesCuota, textoCuota, pagoVisible, montoPago, mesDePagoCompra, mesDeGasto, esMarcaDeTarjeta, comprasTarjeta, esPagoTC, mismoNombre, palabras, GENERICAS, nombreParecido, PLATAFORMAS, fijoIgual, personas, nombrePersona, parteMonto, partesDe, totalDivPago, textoDiv, cargosDivididos, mesReembolso, cuentaPersonas, repartirAtrasado, pagoDeTarjeta, esCargoTarjeta, enTarjeta, cargosPendientes, pagadoEnMes, saldoTarjeta, porPagarMes, faltaTarjeta, atrasados, deudas, deudasDelMes, nombreDeuda, mesPagoDeuda, pagosDeuda, faltaDeudaMes, atrasosDeuda, cuentaDeudas, atrasadosDeuda, gastosDelMes, resumenPagos, porPagarDelMes, salidasDelMes, pendientesRecurrentes, registrarPagoTarjeta, mensajePagoTarjeta, eliminarConCuotas, estadoPago };
   }
   return { util, crear };
 })();
