@@ -156,6 +156,10 @@ const pagoVisible = (p, m) => (p.desde || '') <= m && (!p.cuotasTotal || m <= ul
 const montoPago = (p, m) => p.estados?.[m]?.total || p.monto || (p.tipo === 'pago_tarjeta' && nombreTarjeta(p.tarjetaId) ? sum(cargosPendientes(p.tarjetaId, m)) + sum(comprasTarjeta(p.tarjetaId, m)) : 0);
 // Una compra se paga en el mes de su facturación, que puede no ser el de su fecha
 const mesDePagoCompra = x => x.factMes || (x.fecha || '').slice(0, 7);
+// Una compra con crédito cuenta en el mes en que se cobra; todo lo demás, en el mes en que ocurre
+const mesDeGasto = x => (esCredito(x) ? mesDePagoCompra(x) : (x.fecha || '').slice(0, 7));
+// Las marcas de cuotas y fijos de tarjeta no son un gasto aparte: el gasto es la cuota misma
+const esMarcaDeTarjeta = x => !!x.pagoId && esCargoTarjeta(S.items.get(x.pagoId) || {});
 const comprasTarjeta = (clave, m) => movs().filter(x => esCredito(x) && !x.pagoId && claveTarjeta(x) === clave && mesDePagoCompra(x) === m).sort((a, b) => (a.fecha || '').localeCompare(b.fecha || ''));
 const esPagoTC = p => p.tipo === 'pago_tarjeta' || (p.tipo === 'gasto' && p.medio === 'credito');
 const mismoNombre = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
@@ -298,8 +302,7 @@ const textoAtrasados = lista => lista.slice(0, 4).map(a => `${a.p.nombre} (${mes
 function gastosDelMes(m) {
   // Una compra con crédito es gasto del mes en que se cobra (el de su estado de cuenta), igual que sus cuotas
   // y que lo que otros te deben de ella. Lo demás, del mes en que ocurre.
-  const mesGasto = x => (esCredito(x) ? mesDePagoCompra(x) : (x.fecha || '').slice(0, 7));
-  const propios = movs().filter(x => x.tipo === 'gasto' && mesGasto(x) === m && !(x.pagoId && esCargoTarjeta(S.items.get(x.pagoId) || {})));
+  const propios = movs().filter(x => x.tipo === 'gasto' && mesDeGasto(x) === m && !esMarcaDeTarjeta(x));
   const cargos = pagos().filter(p => esCargoTarjeta(p) && pagoVisible(p, m)).map(p => ({ tipo: 'gasto', medio: 'credito', categoria: p.categoria, tarjetaId: p.tarjetaId, monto: pagoMov(p, m)?.monto || p.monto }));
   const deben = deudasDelMes(m).map(d => ({ tipo: 'gasto', medio: 'deuda', categoria: d.categoria || 'Deudas', monto: d.monto }));
   // Con estado de cuenta importado, la tarjeta cuenta por su total facturado: la diferencia con sus compras y cuotas
@@ -719,16 +722,46 @@ const VIEWS = {
       </div></section>` : ''}`;
   },
   movimientos() {
-    const filtro = S.filtroMedio || '';
-    const delMesOrden = delMes(S.mes).sort((a, b) => (b.fecha || '').localeCompare(a.fecha || '') || (b.mod || 0) - (a.mod || 0));
-    if (!delMesOrden.length) return `<div class="empty">No hay movimientos en ${mesLabel(S.mes).toLowerCase()}.<br>Toca + para agregar uno.</div>`;
-    const ms = filtro ? delMesOrden.filter(x => x.tipo === 'gasto' && (x.medio || 'debito') === filtro) : delMesOrden;
-    let html = `<div class="vistas">${Object.entries({ '': 'Todos', ...MEDIOS }).map(([k, v]) => `<button class="vista ${k === filtro ? 'on' : ''}" data-act="filtro-medio" data-v="${k}">${v}</button>`).join('')}</div>`, dia = '';
-    if (!ms.length) return `${html}<div class="empty">No hay gastos con ${MEDIOS[filtro].toLowerCase()} en ${mesLabel(S.mes).toLowerCase()}.</div>`;
-    for (const m of ms) {
-      if (m.fecha !== dia) { dia = m.fecha; html += `<div class="day">${esc(diaLabel(dia))}</div>`; }
-      html += rowHTML(m);
+    const m = S.mes, filtro = S.filtroMedio || '';
+    const conMedio = medio => !filtro || (medio || 'debito') === filtro;
+    // Lo registrado que cuenta este mes, día a día. Las compras con crédito aparecen en el mes en que se cobran.
+    const registrados = movs().filter(x => (x.tipo === 'gasto' ? mesDeGasto(x) : (x.fecha || '').slice(0, 7)) === m && !esMarcaDeTarjeta(x))
+      .filter(x => !filtro || (x.tipo === 'gasto' && conMedio(x.medio)))
+      .sort((a, b) => (b.fecha || '').localeCompare(a.fecha || '') || (b.mod || 0) - (a.mod || 0));
+    // Lo que suma a los gastos sin ser un movimiento registrado
+    const tarjetaOk = !filtro || filtro === 'credito';
+    const cuotas = tarjetaOk ? pagos().filter(p => esCargoTarjeta(p) && pagoVisible(p, m)) : [];
+    const ajustes = tarjetaOk ? gastosDelMes(m).filter(x => x.ajuste) : [];
+    const fijos = resumenPagos(m).pend.filter(x => x.p.tipo !== 'pago_tarjeta' && !esCargoTarjeta(x.p) && !x.mov && montoPago(x.p, m) && (x.p.tipo === 'gasto' ? conMedio(x.p.medio) : !filtro));
+    const deudas = filtro ? [] : deudasDelMes(m);
+    const montoCuota = p => pagoMov(p, m)?.monto || p.monto;
+    const G = sum(registrados.filter(x => x.tipo === 'gasto')) + cuotas.reduce((a, p) => a + montoCuota(p), 0) + sum(ajustes)
+      + fijos.filter(x => x.p.tipo === 'gasto').reduce((a, x) => a + montoPago(x.p, m), 0) + sum(deudas);
+    const I = sum(registrados.filter(x => x.tipo === 'ingreso' && !x.reembolso));
+    const T = sum(registrados.filter(x => x.tipo === 'transferencia' && !x.pagoDeuda)) + fijos.filter(x => x.p.tipo === 'transferencia').reduce((a, x) => a + montoPago(x.p, m), 0);
+    let html = `<div class="vistas">${Object.entries({ '': 'Todos', ...MEDIOS }).map(([k, v]) => `<button class="vista ${k === filtro ? 'on' : ''}" data-act="filtro-medio" data-v="${k}">${v}</button>`).join('')}</div>
+      <section class="card"><div class="kpis">
+        <div class="kpi"><div class="mut small">${filtro ? `Gastos con ${MEDIOS[filtro].toLowerCase()}` : 'Gastos del mes'}</div><div class="v">${clp(G)}</div></div>
+        ${filtro ? '' : `<div class="kpi"><div class="mut small">Ingresos</div><div class="v">${clp(I)}</div></div>`}
+        ${filtro || !T ? '' : `<div class="kpi"><div class="mut small">Transferencias</div><div class="v">${clp(T)}</div></div>`}
+      </div>${filtro ? '' : '<p class="mut small">Cada línea de abajo está en uno de estos totales, que son los mismos de Inicio.</p>'}</section>`;
+    const fila = (act, id, ic, titulo, sub, monto, extra = '') => `<button class="row" data-act="${act}" ${id ? `data-id="${esc(id)}"` : ''} ${extra}><div class="ic">${ic}</div>
+      <div class="tx"><b>${esc(titulo)}</b><span>${esc(sub)}</span></div><div class="am">-${clp(monto)}</div></button>`;
+    const seccion = (titulo, cuerpo) => (cuerpo ? `<h3 class="sec-mov">${titulo}</h3>${cuerpo}` : '');
+    let dia = '', dias = '';
+    for (const x of registrados) {
+      if (x.fecha !== dia) { dia = x.fecha; dias += `<div class="day">${esc(diaLabel(dia))}</div>`; }
+      dias += rowHTML(x);
     }
+    html += seccion('Día a día', dias);
+    html += seccion('Cuotas y fijos de tarjetas', cuotas.sort((a, b) => (nombreTarjeta(a.tarjetaId)).localeCompare(nombreTarjeta(b.tarjetaId)) || a.nombre.localeCompare(b.nombre))
+      .map(p => fila('editar-pago', p.id, CAT_ICON[p.categoria] || ICON.gasto, p.nombre, [nombreTarjeta(p.tarjetaId), p.cuotasTotal ? `cuota ${cuotaDelMes(p, m)} de ${p.cuotasTotal}` : 'fijo', pagoMov(p, m) && 'pagada'].filter(Boolean).join(' · '), montoCuota(p))).join(''));
+    html += seccion('Ajustes del estado de cuenta', ajustes.map(x => fila('ir-pagos', '', '📄', 'Saldo anterior y ajustes', `${nombreTarjeta(x.tarjetaId)} · diferencia con el total facturado`, x.monto, 'data-sub="tarjetas"')).join(''));
+    html += seccion('Fijos por pagar', fijos.map(x => fila('ir-pagos', '', x.p.tipo === 'gasto' ? (CAT_ICON[x.p.categoria] || ICON.gasto) : ICON[x.p.tipo], x.p.nombre,
+      `${x.p.tipo === 'transferencia' ? 'Transferencia · ' : ''}por pagar · vence el ${+vencimiento(x.p, m).slice(8, 10)}/${+vencimiento(x.p, m).slice(5, 7)}`, montoPago(x.p, m), 'data-sub="recurrentes"')).join(''));
+    html += seccion('Lo que debes a otros', deudas.map(d => fila('editar-deuda', d.id, '💳', d.nombre, `Yo debo a ${nombrePersona(d.personaId)}${d.cuotasTotal > 1 ? ` · cuota ${cuotaDelMes(d, m)} de ${d.cuotasTotal}` : ''}`, d.monto)).join(''));
+    if (!registrados.length && !cuotas.length && !fijos.length && !deudas.length && !ajustes.length)
+      html += `<div class="empty">${filtro ? `No hay gastos con ${MEDIOS[filtro].toLowerCase()} en ${mesLabel(m).toLowerCase()}.` : `No hay nada en ${mesLabel(m).toLowerCase()}.<br>Toca + para agregar un movimiento.`}</div>`;
     return html;
   },
   pagos() {
@@ -1123,8 +1156,12 @@ async function quitarPagado(id, m) {
     { label: 'Deshacer', fn: async () => { for (const x of borrados) await saveRec(x); renderMain(); } }, 6000);
 }
 function rowHTML(m) {
-  const titulo = m.tipo === 'transferencia' ? (m.persona || 'Transferencia') : m.tipo === 'pago_tarjeta' ? 'Pago tarjeta' : (m.categoria || TIPOS[m.tipo]);
-  const sub = [m.tipo === 'gasto' && MEDIOS[m.medio], nombreTarjeta(m.tarjetaId), nombrePersona(m.personaId), m.litros && `${String(m.litros).replace('.', ',')} L`, m.km && `${fmtNum(m.km)} km`, m.nota].filter(Boolean).join(' · ');
+  // En un gasto, lo que compraste dice más que la categoría: la categoría pasa al detalle
+  const conNota = m.tipo === 'gasto' && m.nota;
+  const titulo = m.tipo === 'transferencia' ? (m.persona || 'Transferencia') : m.tipo === 'pago_tarjeta' ? 'Pago tarjeta' : conNota ? m.nota : (m.categoria || TIPOS[m.tipo]);
+  const otroMes = m.tipo === 'gasto' && mesDeGasto(m) !== (m.fecha || '').slice(0, 7) && `se cobra en ${mesLabel(mesDeGasto(m)).toLowerCase()}`;
+  const noSuma = (m.tipo === 'pago_tarjeta' || m.pagoDeuda) && 'no suma a gastos';
+  const sub = [conNota && m.categoria, m.tipo === 'gasto' && MEDIOS[m.medio], nombreTarjeta(m.tarjetaId), nombrePersona(m.personaId), m.litros && `${String(m.litros).replace('.', ',')} L`, m.km && `${fmtNum(m.km)} km`, !conNota && m.nota, otroMes, noSuma].filter(Boolean).join(' · ');
   const ic = m.tipo === 'gasto' ? (CAT_ICON[m.categoria] || ICON.gasto) : ICON[m.tipo];
   const signo = m.tipo === 'ingreso' ? '' : '-';
   return `<button class="row" data-act="editar" data-id="${m.id}"><div class="ic">${ic}</div>
