@@ -916,11 +916,10 @@ function formHTML(r, isTpl) {
   return `<form id="f-mov" data-tpl="${isTpl ? 1 : 0}" data-id="${esc(r.id || '')}" data-nuevo="${nuevo ? 1 : ''}" data-pago-id="${esc(r.pagoId || '')}" data-pago-mes="${esc(r.pagoMes || '')}" data-persona="${esc(r.personaId || '')}" data-deuda="${r.pagoDeuda ? 1 : ''}" data-deuda-mes="${esc(r.deudaMes || r.reembolsoMes || '')}" autocomplete="off">
     ${paso1 ? `<div data-paso1>
       <h2>¿Qué hiciste?</h2>
-      ${opcion('gasto', '🛍️', 'Compré algo', 'Con débito, tarjeta de crédito o efectivo')}
+      ${opcion('gasto', '🛍️', 'Compré algo', 'Con débito, crédito o efectivo. También puedes leer la foto de la compra')}
       ${opcion('ingreso', '💰', 'Me pagaron', 'Sueldo, una venta, un reembolso')}
       ${opcion('transferencia', '↗️', 'Le pasé plata a alguien', 'Una transferencia a otra persona')}
       <button type="button" class="opcion" data-act="nueva-deuda"><span class="ic" aria-hidden="true">🤝</span><span><b>Le debo a alguien</b><small>Una deuda que pagarás de una vez o en cuotas</small></span></button>
-      <button type="button" class="opcion" data-act="foto-elegir"><span class="ic" aria-hidden="true">📷</span><span><b>Leer foto de una compra</b><small>Una captura del detalle en la app del banco</small></span></button>
       <div class="acts"><button type="button" class="btn sec" data-act="cerrar">Cancelar</button></div>
     </div>` : ''}
     <div data-paso2 ${paso1 ? 'hidden' : ''}>
@@ -1369,7 +1368,6 @@ document.addEventListener('click', async e => {
       case 'tab': S.view = el.dataset.v; renderMain(); window.scrollTo(0, 0); break;
       case 'elegir-tipo': { const f = el.closest('form'); elegirTipo(f, el.dataset.tipo); if (!('ontouchstart' in window)) f.elements.monto.focus(); break; }
       case 'cambiar-tipo': { const f = el.closest('form'); f.querySelector('[data-paso2]').hidden = true; f.querySelector('[data-paso1]').hidden = false; break; }
-      case 'foto-elegir': { const f = el.closest('form'); f.querySelector('input[name=tipo][value=gasto]').checked = true; actualizarForm(f); f.elements['foto-mov'].click(); break; }
       case 'chip-cat': { const f = el.closest('form'); f.elements.categoria.value = el.dataset.v; actualizarForm(f); break; }
       case 'chip-cuotas': { const f = el.closest('form'); f.elements.cuotas.value = el.dataset.n === '1' ? '' : el.dataset.n; f.elements.cuotasOtra.value = ''; actualizarForm(f); break; }
       case 'ir-pagos': S.view = 'pagos'; S.pagosVista = el.dataset.sub; renderMain(); window.scrollTo(0, 0); break;
