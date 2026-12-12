@@ -919,6 +919,7 @@ function formHTML(r, isTpl) {
       ${opcion('gasto', '🛍️', 'Compré algo', 'Con débito, tarjeta de crédito o efectivo')}
       ${opcion('ingreso', '💰', 'Me pagaron', 'Sueldo, una venta, un reembolso')}
       ${opcion('transferencia', '↗️', 'Le pasé plata a alguien', 'Una transferencia a otra persona')}
+      <button type="button" class="opcion" data-act="nueva-deuda"><span class="ic" aria-hidden="true">🤝</span><span><b>Le debo a alguien</b><small>Una deuda que pagarás de una vez o en cuotas</small></span></button>
       <button type="button" class="opcion" data-act="foto-elegir"><span class="ic" aria-hidden="true">📷</span><span><b>Leer foto de una compra</b><small>Una captura del detalle en la app del banco</small></span></button>
       <div class="acts"><button type="button" class="btn sec" data-act="cerrar">Cancelar</button></div>
     </div>` : ''}
