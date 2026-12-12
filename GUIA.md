@@ -84,3 +84,32 @@ En los demás dispositivos, cada vez que la persona inicia sesión: correo, cont
 ## Actualizar la app
 
 Si cambias algún archivo, súbelo de nuevo a GitHub y sube el número en `sw.js` (`finanzas-v3` → `finanzas-v4`). Así los dispositivos descargan la versión nueva.
+
+---
+
+## Conector MCP (Claude y Claude Duet)
+
+Permite que Claude consulte y registre tus finanzas: "¿cuánto me queda este mes?", "¿qué me falta pagar?", "registra 12.990 en el supermercado con débito". Cada persona entra con su propia cuenta (contraseña y código de 6 dígitos) y solo ve lo suyo. Claude Duet usa los conectores de tu cuenta de Claude, así que al conectarlo en claude.ai también queda disponible ahí.
+
+**Lo que puede hacer:** ver el resumen del mes, lo que falta pagar, los movimientos, lo que te deben y lo que debes; registrar gastos (con tarjeta y cuotas), ingresos, transferencias y pagos. No puede borrar nada.
+
+### Una vez, el administrador
+
+1. **Publica el conector en Supabase** (elige una forma):
+   - **Desde GitHub (recomendado):** en Supabase, ve a tu perfil → **Access Tokens** y crea un token. En GitHub, en el repositorio, ve a **Settings → Secrets and variables → Actions**: agrega el secreto `SUPABASE_ACCESS_TOKEN` con ese token y la variable `SUPABASE_PROJECT_REF` con el código de tu proyecto (lo que va antes de `.supabase.co` en `config.js`). Luego ve a **Actions → Publicar conector MCP → Run workflow**. Desde ahí se vuelve a publicar solo cada vez que cambia.
+   - **Desde tu computador:** en la carpeta del repositorio, ejecuta `npx supabase functions deploy mcp --project-ref TU-PROYECTO --no-verify-jwt`.
+2. **Activa el inicio de sesión para conectores** en Supabase:
+   - **Authentication → URL Configuration:** en *Site URL* pon `https://TU-USUARIO.github.io`.
+   - **Authentication → OAuth Server:** actívalo, en *Authorization path* pon `/FinanzasAPP/oauth/consent/` (el nombre de tu repositorio) y activa **Allow Dynamic Client Registration**.
+3. Si tu proyecto ya no tiene la llave "anon" antigua: en **Edge Functions → Secrets**, agrega `MIS_FINANZAS_PUBLISHABLE_KEY` con la llave `sb_publishable_…` de `config.js`.
+
+### Cada persona
+
+1. En **claude.ai → Configuración → Conectores → Agregar conector personalizado**, pon la dirección `https://TU-PROYECTO.supabase.co/functions/v1/mcp`.
+2. Toca **Conectar**. Se abre Mis Finanzas: inicia sesión si te lo pide, revisa lo que Claude podrá hacer y toca **Permitir**.
+3. Listo: pregúntale a Claude o a Claude Duet por tus finanzas. Antes de registrar algo, Claude te lo confirma.
+
+Para quitar el acceso, desconecta Mis Finanzas en la configuración de conectores de Claude.
+
+**Si Claude dice que "la conexión no tiene la doble autenticación":** el administrador ejecuta una vez `supabase/mcp.sql` en **Supabase → SQL Editor** (el archivo explica por qué es seguro).
+

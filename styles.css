@@ -235,3 +235,11 @@ input.big{font-size:30px;font-weight:800;padding:14px;text-align:center}
 .atraso summary span::after{content:" ▾";color:var(--mut)}
 .atraso[open] summary span::after{content:" ▴"}
 .atraso .bar-l{padding:6px 0;margin:0}
+
+/* Página de consentimiento del conector MCP */
+.consent{max-width:520px}
+.consent .lock{justify-content:flex-start;padding-top:12vh}
+.consent .card{text-align:left}
+.permisos{margin:0;padding-left:20px}
+.permisos li{margin:6px 0}
+.consent a.btn{text-decoration:none}

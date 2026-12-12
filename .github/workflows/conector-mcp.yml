@@ -1,0 +1,22 @@
+# Publica el conector MCP (Edge Function "mcp") en Supabase cada vez que cambia su código en main.
+# Requiere: secreto SUPABASE_ACCESS_TOKEN y variable SUPABASE_PROJECT_REF en Settings → Secrets and variables → Actions.
+name: Publicar conector MCP
+on:
+  push:
+    branches: [main]
+    paths: ['supabase/functions/**']
+  workflow_dispatch:
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    if: ${{ vars.SUPABASE_PROJECT_REF != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+      - name: Publicar la función
+        run: supabase functions deploy mcp --project-ref "$SUPABASE_PROJECT_REF" --no-verify-jwt --use-api
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}

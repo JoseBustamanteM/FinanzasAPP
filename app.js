@@ -204,6 +204,9 @@ async function entrar() {
     }
   }
   S.screen = 'main'; render(); sync();
+  let volver = null;
+  try { volver = sessionStorage.getItem('volver'); sessionStorage.removeItem('volver'); } catch (e) { }
+  if (volver) location.replace(volver);
 }
 async function expirarSesion() {
   S.session = null; await DB.del('meta', 'session');
@@ -1469,6 +1472,11 @@ addEventListener('online', () => { if (S.screen === 'main') sync(); });
 
 // ---------- Inicio
 (async function boot() {
+  // Si se llegó desde la página de consentimiento del conector MCP, se vuelve ahí después de entrar
+  try {
+    const volver = new URLSearchParams(location.search).get('volver'), base = location.pathname.replace(/[^/]*$/, '');
+    if (volver && volver.startsWith(base + 'oauth/consent/')) sessionStorage.setItem('volver', volver);
+  } catch (e) { }
   render();
   if (!SB) { S.screen = 'noconfig'; render(); return; }
   try {
