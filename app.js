@@ -4,6 +4,11 @@
    autenticación TOTP obligatoria y reglas RLS que exigen sesión con 2FA (aal2).
    Funciona sin internet: guarda una copia local y sincroniza al reconectar. */
 (() => {
+// Sin el archivo de cálculos la app no puede funcionar: se avisa en vez de quedar en blanco
+if (!window.FinNucleo) {
+  document.getElementById('app').innerHTML = '<div class="lock"><h1>No se pudo cargar la app</h1><p class="mut">Falta un archivo. Cierra la app, revisa tu conexión y vuelve a abrirla. Si sigue igual, avisa al administrador.</p></div>';
+  return;
+}
 const CFG = window.FIN_CONFIG || {};
 const SB = (CFG.supabaseUrl && CFG.supabaseKey && !/TU-PROYECTO|TU_CLAVE/.test(CFG.supabaseUrl + CFG.supabaseKey))
   ? { url: CFG.supabaseUrl.replace(/\/+$/, ''), key: CFG.supabaseKey } : null;
