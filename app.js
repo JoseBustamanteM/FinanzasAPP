@@ -636,7 +636,7 @@ function abrirNuevaDeuda() {
     <label>Persona<select name="personaId">
       ${ps.map(t => `<option value="${esc(t.id)}">${esc(t.nombre)}</option>`).join('')}
       <option value="__nueva" ${ps.length ? '' : 'selected'}>+ Nueva persona…</option></select></label>
-    <div data-persona-nueva ${ps.length ? 'hidden' : ''}><label>Nombre<input name="personaNueva" maxlength="40" placeholder="Ej: Ana"></label></div>
+    <div data-persona-nueva ${ps.length ? 'hidden' : ''}><label>Nombre de la persona<input name="personaNueva" maxlength="40" placeholder="Ej: Ana"></label></div>
     <label>Concepto<input name="nombre" required maxlength="60" placeholder="Ej: Entradas del concierto, préstamo"></label>
     <label>Monto total<input name="monto" class="big" inputmode="numeric" required placeholder="$0"></label>
     <p class="lbl">Cuotas</p>
