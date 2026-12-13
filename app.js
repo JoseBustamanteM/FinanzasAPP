@@ -436,8 +436,7 @@ const VIEWS = {
           ${atraso.map(a => `<div class="bar-l small"><span>${esc(a.p.nombre)} <span class="mut">${esc(mesLabel(a.mes))}</span></span><span>${clp(a.falta)}</span></div>`).join('')}</details>` : ''}
       </section>
       <div class="vistas">${Object.entries({ tarjetas: 'Tarjetas', recurrentes: 'Fijos', medeben: 'Me deben', yodebo: 'Yo debo' }).map(([k, v]) => `<button class="vista ${k === vista ? 'on' : ''}" data-act="vista-pagos" data-v="${k}">${v}</button>`).join('')}</div>
-      ${vista === 'tarjetas' ? `<button class="btn" data-act="nueva-compra">+ Nueva compra con tarjeta</button>
-        <label class="btn sec" style="color:var(--tx)">📄 Importar estado de cuenta<input type="file" accept="application/pdf,.pdf" id="imp-eecc" hidden></label>
+      ${vista === 'tarjetas' ? `
         ${vistaTarjetas(r.lista, S.mes)}`
       : vista === 'medeben' ? vistaMeDeben(S.mes) : vista === 'yodebo' ? vistaYoDebo(S.mes) : `<button class="btn" data-act="nuevo-pago">+ Agregar pago fijo</button>
         ${recurrentes.map(x => filaPago(x, S.mes)).join('') || '<div class="empty">Agrega lo que pagas todos los meses sin tarjeta de crédito: arriendo, luz, internet…</div>'}`}`;
@@ -829,7 +828,7 @@ function vistaTarjetas(lista, m) {
   const resto = tc.filter(x => !principales.has(x.p) && !esCargoTarjeta(x.p));
   const sinTarjeta = bloqueTarjeta('Sin tarjeta asignada', '', [], '', resto, m);
   return html || sinTarjeta ? `<p class="mut small">Al pagar el total de una tarjeta, sus cuotas quedan pagadas solas.</p>${html}${sinTarjeta}`
-    : '<div class="empty">Importa tu estado de cuenta o agrega una compra para ver en qué usaste cada tarjeta.</div>';
+    : '<div class="empty">Toca + para importar el estado de cuenta de una tarjeta o registrar una compra.</div>';
 }
 function filaPago({ p, mov }, m) {
   const [c, t] = estadoPago(p, m, mov), tar = nombreTarjeta(p.tarjetaId), saldo = mov ? saldoTarjeta(p, m) : 0, monto = saldo || (mov ? pagadoEnMes(p, m) : montoPago(p, m));
@@ -919,7 +918,9 @@ function formHTML(r, isTpl) {
       ${opcion('gasto', '🛍️', 'Compra', 'Con débito, crédito o efectivo')}
       ${opcion('ingreso', '💰', 'Ingreso', 'Sueldo, venta o reembolso recibido')}
       ${opcion('transferencia', '↗️', 'Transferencia', 'Dinero enviado a otra persona')}
+      <button type="button" class="opcion" data-act="nuevo-pago"><span class="ic" aria-hidden="true">🔁</span><span><b>Pago fijo</b><small>Arriendo, cuentas o suscripción mensual</small></span></button>
       <button type="button" class="opcion" data-act="nueva-deuda"><span class="ic" aria-hidden="true">🤝</span><span><b>Deuda</b><small>Monto que debes a otra persona</small></span></button>
+      <label class="opcion"><span class="ic" aria-hidden="true">📄</span><span><b>Estado de cuenta</b><small>Importa el PDF de tu tarjeta</small></span><input type="file" accept="application/pdf,.pdf" id="imp-eecc" hidden></label>
       <div class="acts"><button type="button" class="btn sec" data-act="cerrar">Cancelar</button></div>
     </div>` : ''}
     <div data-paso2 ${paso1 ? 'hidden' : ''}>
