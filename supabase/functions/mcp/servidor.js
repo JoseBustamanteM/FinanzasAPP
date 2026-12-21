@@ -49,8 +49,8 @@ const HERRAMIENTAS = [
       fecha: FECHA,
       mes_cobro: { ...MES, description: 'Mes en que se cobra (crédito). Si no se indica, se estima con el cierre de la tarjeta.' } } } },
   { name: 'registrar_ingreso', title: 'Registrar un ingreso',
-    description: 'Registra plata que le entró al usuario: sueldo, una venta, etc.',
-    inputSchema: { type: 'object', required: ['monto'], properties: { monto: MONTO, categoria: { type: 'string', maxLength: 40, description: 'Por ejemplo Sueldo.' }, descripcion: { type: 'string', maxLength: 120 }, fecha: FECHA } } },
+    description: 'Registra plata que le entró al usuario: sueldo, una venta, etc. Con mensual=true queda como ingreso fijo y cuenta solo todos los meses desde esa fecha.',
+    inputSchema: { type: 'object', required: ['monto'], properties: { monto: MONTO, categoria: { type: 'string', maxLength: 40, description: 'Por ejemplo Sueldo.' }, descripcion: { type: 'string', maxLength: 120 }, fecha: FECHA, mensual: { type: 'boolean', description: 'Se repite todos los meses, como el sueldo. Por defecto, no.' } } } },
   { name: 'registrar_transferencia', title: 'Registrar una transferencia',
     description: 'Registra plata que el usuario le pasó a otra persona.',
     inputSchema: { type: 'object', required: ['monto', 'persona'], properties: { monto: MONTO, persona: { type: 'string', maxLength: 60 }, descripcion: { type: 'string', maxLength: 120 }, fecha: FECHA } } },
@@ -144,10 +144,10 @@ export function crearServidor({ supabaseUrl, anonKey, zona = 'America/Santiago',
   const ejecutar = {
     resumen_mes(F, a) {
       const m = mesDe(a), r = F.resumenMes(m), pp = F.filasPorPagar(m);
-      const datos = { mes: m, ingresos: r.I, te_deben: r.MD, te_deben_por_recibir: r.MDpend, gastos_del_mes: r.G, gastos_fijos_sin_marcar: r.GP, transferencias: r.T,
+      const datos = { mes: m, ingresos: r.I, ingresos_fijos_por_recibir: r.IP, te_deben: r.MD, te_deben_por_recibir: r.MDpend, gastos_del_mes: r.G, gastos_fijos_sin_marcar: r.GP, transferencias: r.T,
         te_queda: r.bal, te_queda_pagando_todo_lo_que_vence: r.queda, por_pagar: pp.pp.total, pagado: pp.pp.pagado, atrasado_meses_anteriores: pp.atrasado,
         gastos_por_categoria: U.group(r.gastos, x => x.categoria || 'Otros').map(([categoria, monto, cantidad]) => ({ categoria, monto, cantidad })) };
-      const texto = [`${U.mesLabel(m)}`, `Ingresos ${U.clp(r.I)}`, r.MD ? `Te deben + ${U.clp(r.MD)}${r.MDpend ? ` (por recibir ${U.clp(r.MDpend)})` : ''}` : '',
+      const texto = [`${U.mesLabel(m)}`, `Ingresos ${U.clp(r.I)}${r.IP ? ` (falta recibir ${U.clp(r.IP)})` : ''}`, r.MD ? `Te deben + ${U.clp(r.MD)}${r.MDpend ? ` (por recibir ${U.clp(r.MDpend)})` : ''}` : '',
         `Gastos del mes − ${U.clp(r.G)}`, r.T ? `Transferencias − ${U.clp(r.T)}` : '', `Te queda ${U.clp(r.bal)}`,
         `Por pagar ${U.clp(pp.pp.total)} (pagado ${U.clp(pp.pp.pagado)})`, pp.atrasado ? `Atrasado de meses anteriores ${U.clp(pp.atrasado)}` : ''].filter(Boolean).join('\n');
       return { texto, datos };
@@ -169,6 +169,7 @@ export function crearServidor({ supabaseUrl, anonKey, zona = 'America/Santiago',
           persona: x.persona || F.nombrePersona(x.personaId), monto: x.monto, se_cobra_en: x.tipo === 'gasto' && F.mesDeGasto(x) !== (x.fecha || '').slice(0, 7) ? F.mesDeGasto(x) : undefined,
           no_suma_a_gastos: x.tipo === 'pago_tarjeta' || x.pagoDeuda ? true : undefined })),
         cuotas_y_fijos_de_tarjetas: L.cuotas.map(p => limpio({ id: p.id, nombre: p.nombre, tarjeta: F.nombreTarjeta(p.tarjetaId), cuota: p.cuotasTotal ? `${F.cuotaDelMes(p, m)} de ${p.cuotasTotal}` : 'fijo', monto: L.montoCuota(p), pagada: !!F.pagoMov(p, m) })),
+        ingresos_fijos_por_recibir: L.porRecibir,
         ajustes_estado_de_cuenta: L.ajustes.map(x => ({ tarjeta: F.nombreTarjeta(x.tarjetaId), monto: x.monto })),
         fijos_por_pagar: L.fijos.map(x => ({ id: x.p.id, nombre: x.p.nombre, tipo: x.p.tipo, monto: F.montoPago(x.p, m), vence: F.vencimiento(x.p, m) })),
         yo_debo: L.deudas.map(d => ({ id: d.id, nombre: d.nombre, persona: F.nombrePersona(d.personaId), monto: d.monto })),
@@ -201,7 +202,8 @@ export function crearServidor({ supabaseUrl, anonKey, zona = 'America/Santiago',
         tarjetas: F.tarjetas().map(t => ({ id: t.id, nombre: t.nombre })),
         personas: F.personas().map(p => ({ id: p.id, nombre: p.nombre })),
         categorias: [...new Set([...Object.keys(cats).sort((x, y) => cats[y] - cats[x]), ...U.CATEGORIAS])],
-        pagos_fijos: F.pagos().filter(p => !F.esCargoTarjeta(p)).map(p => limpio({ id: p.id, nombre: p.nombre, tipo: p.tipo, monto: p.monto, dia: p.dia, tarjeta: F.nombreTarjeta(p.tarjetaId) })),
+        ingresos_fijos: F.ingresosFijos().filter(g => !g.hasta).map(g => ({ id: g.id, nombre: g.nombre, monto: g.monto, dia: g.dia })),
+        pagos_fijos: F.pagos().filter(p => !F.esCargoTarjeta(p) && !p.hasta).map(p => limpio({ id: p.id, nombre: p.nombre, tipo: p.tipo, monto: p.monto, dia: p.dia, tarjeta: F.nombreTarjeta(p.tarjetaId) })),
       };
       return { texto: `Tarjetas: ${datos.tarjetas.map(t => t.nombre).join(', ') || 'ninguna'}. Personas: ${datos.personas.map(p => p.nombre).join(', ') || 'ninguna'}. Pagos fijos: ${datos.pagos_fijos.map(p => p.nombre).join(', ') || 'ninguno'}.`, datos };
     },
@@ -215,21 +217,33 @@ export function crearServidor({ supabaseUrl, anonKey, zona = 'America/Santiago',
       }
       const t = tarjetaDe(F, a.tarjeta);
       if (a.mes_cobro) mesDe({ mes: a.mes_cobro });
-      const factMes = a.mes_cobro || F.mesFacturacion(t.id, fecha)?.mes || fecha.slice(0, 7);
+      const estimado = F.mesFacturacion(t.id, fecha)?.mes || fecha.slice(0, 7);
+      // Con el estado de cuenta ya importado manda el total del banco: una compra nueva ahí no sumaría nada
+      const factMes = a.mes_cobro || F.mesSinEstado(t.id, estimado);
+      const nota2 = a.mes_cobro ? (F.mesSinEstado(t.id, factMes) !== factMes ? ` Ojo: el estado de cuenta de ${U.mesLabel(factMes).toLowerCase()} ya está importado, así que esta compra no cambia los gastos de ese mes.` : '')
+        : factMes !== estimado ? ` El estado de cuenta de ${U.mesLabel(estimado).toLowerCase()} ya estaba importado; si la compra aparece ahí, no hay que registrarla.` : '';
       const cuotas = Math.round(+a.cuotas || 1);
       if (cuotas > 1) {
         const valor = a.valor_cuota ? montoDe(a.valor_cuota, 'El valor de la cuota') : Math.round(monto / cuotas);
         const p = await saveRec(limpio({ kind: 'pag', nombre: nota || categoria || 'Compra en cuotas', dia: F.pagoDeTarjeta(t.id)?.dia || +fecha.slice(8, 10), tipo: 'gasto', categoria: categoria || 'Compras',
           medio: 'credito', tarjetaId: t.id, monto: valor, cuotasTotal: cuotas, cuotasPrevias: 0, desde: factMes, compraFecha: fecha, compraTotal: monto, nota }));
-        return { texto: `Compra en ${cuotas} cuotas de ${U.clp(valor)} con ${t.nombre}. La primera se cobra en ${U.mesLabel(factMes).toLowerCase()}.`, datos: { id: p.id, mes_primera_cuota: factMes } };
+        return { texto: `Compra en ${cuotas} cuotas de ${U.clp(valor)} con ${t.nombre}. La primera se cobra en ${U.mesLabel(factMes).toLowerCase()}.${nota2}`, datos: { id: p.id, mes_primera_cuota: factMes } };
       }
       const rec = await saveRec(limpio({ kind: 'mov', fecha, tipo: 'gasto', monto, categoria: categoria || 'Otros', medio: 'credito', tarjetaId: t.id, factMes, nota }));
-      return { texto: `Compra registrada: ${U.clp(monto)}${nota ? ` en ${nota}` : ''} con ${t.nombre}. Se cobra en ${U.mesLabel(factMes).toLowerCase()}.`, datos: { id: rec.id, se_cobra_en: factMes } };
+      return { texto: `Compra registrada: ${U.clp(monto)}${nota ? ` en ${nota}` : ''} con ${t.nombre}. Se cobra en ${U.mesLabel(factMes).toLowerCase()}.${nota2}`, datos: { id: rec.id, se_cobra_en: factMes } };
     },
     async registrar_ingreso(F, a, { saveRec }) {
-      const monto = montoDe(a.monto), fecha = fechaDe(a);
-      const rec = await saveRec(limpio({ kind: 'mov', fecha, tipo: 'ingreso', monto, categoria: (a.categoria || '').trim().slice(0, 40) || 'Ingreso', nota: (a.descripcion || '').trim().slice(0, 120) }));
-      return { texto: `Ingreso registrado: ${U.clp(monto)} el ${fechaCorta(fecha)}.`, datos: { id: rec.id } };
+      const monto = montoDe(a.monto), fecha = fechaDe(a), mes = fecha.slice(0, 7);
+      const nota = (a.descripcion || '').trim().slice(0, 120), categoria = (a.categoria || '').trim().slice(0, 40) || 'Ingreso';
+      if (a.mensual) {
+        const nombre = (nota || categoria).slice(0, 40);
+        if (F.ingresosFijos().some(g => F.mismoNombre(g.nombre, nombre) && !g.hasta)) throw new ErrorUsuario(`Ya existe el ingreso fijo "${nombre}".`);
+        const { g, enlazados } = await F.crearIngresoFijo({ nombre, categoria, monto, dia: +fecha.slice(8, 10), desde: mes });
+        return { texto: `Ingreso fijo agregado: ${nombre}, ${U.clp(monto)} todos los meses desde ${U.mesLabel(mes).toLowerCase()}.${enlazados ? ` Se enlazaron ${enlazados} que ya estaban registrados.` : ''}`, datos: { id: g.id, enlazados } };
+      }
+      const rec = { kind: 'mov', fecha, tipo: 'ingreso', monto, categoria, nota }, fijo = F.ingresoFijoPara(rec);
+      const { id } = await saveRec(limpio({ ...rec, ingresoId: fijo?.id, ingresoMes: fijo ? mes : undefined }));
+      return { texto: `Ingreso registrado: ${U.clp(monto)} el ${fechaCorta(fecha)}.${fijo ? ` Corresponde al ingreso fijo ${fijo.nombre}, así que no se suma dos veces.` : ''}`, datos: { id } };
     },
     async registrar_transferencia(F, a, { saveRec }) {
       const monto = montoDe(a.monto), fecha = fechaDe(a), persona = String(a.persona || '').trim().slice(0, 60);

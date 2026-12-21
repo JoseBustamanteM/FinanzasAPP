@@ -1,6 +1,6 @@
 // Service worker: guarda la app en el teléfono para que funcione sin internet.
-// Nunca toca tus datos (esos viven cifrados en IndexedDB).
-const CACHE = 'finanzas-v46';
+// Nunca toca tus datos (esos viven en IndexedDB, en este dispositivo).
+const CACHE = 'finanzas-v47';
 const ASSETS = ['./', './index.html', './app.js', './importar.js', './foto.js', './supabase/functions/_shared/nucleo.js', './vendor/pdf.min.mjs', './vendor/pdf.worker.min.mjs', './vendor/figtree-latin-wght-normal.woff2', './config.js', './styles.css',
   './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 
