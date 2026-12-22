@@ -160,15 +160,19 @@ globalThis.FinNucleo = (() => {
       const util = t => t.split(' ').filter(w => w.length >= 5 && !GENERICAS.has(w)), wy = util(y);
       return util(x).some(w => wy.some(v => v === w || v.startsWith(w) || w.startsWith(v)));
     }
+    // El nombre que muestra la app puede cambiarse: nombreBanco guarda el original y sigue sirviendo para reconocerlo
+    const nombresDe = x => [x.nombre || x.nota, x.nombreBanco].filter(Boolean);
+    const mismoRegistro = (x, desc) => nombresDe(x).some(n => mismoNombre(n, desc));
+    const registroParecido = (x, desc) => nombresDe(x).some(n => mismoNombre(n, desc) || nombreParecido(n, desc));
     // Un pago fijo se reconoce por su nombre exacto o parecido ("YouTube" ↔ "GOOGLE *YOUTUBE PREMIUM").
     // Las plataformas de cobro no cuentan como coincidencia, y si hay varios parecidos gana el de monto más cercano.
     const PLATAFORMAS = new Set(['google', 'apple', 'amazon', 'paypal', 'mercadopago', 'dlocal', 'payu', 'stripe', 'flow', 'kushki']);
     function fijoIgual(desc, tarjetaId, monto, excluir, mes) {
       const fijos = pagos().filter(p => esCargoTarjeta(p) && !p.cuotasTotal && (!tarjetaId || p.tarjetaId === tarjetaId) && !excluir?.has(p.id) && !(p.hasta && mes && p.hasta < mes));
-      const exacto = fijos.find(p => mismoNombre(p.nombre, desc));
+      const exacto = fijos.find(p => mismoRegistro(p, desc));
       if (exacto) return exacto;
       const sin = t => palabras(t).split(' ').filter(w => !PLATAFORMAS.has(w)).join(' ');
-      const parecidos = fijos.filter(p => sin(p.nombre) && sin(desc) && nombreParecido(sin(p.nombre), sin(desc)));
+      const parecidos = fijos.filter(p => nombresDe(p).some(n => sin(n) && sin(desc) && nombreParecido(sin(n), sin(desc))));
       return parecidos.sort((a, b) => Math.abs((a.monto || 0) - (monto || 0)) - Math.abs((b.monto || 0) - (monto || 0)))[0];
     }
     // Personas y división de gastos. Lo que te deben no toca el balance hasta que llega el dinero.
@@ -288,8 +292,8 @@ globalThis.FinNucleo = (() => {
       // Una compra con crédito es gasto del mes en que se cobra (el de su estado de cuenta), igual que sus cuotas
       // y que lo que otros te deben de ella. Lo demás, del mes en que ocurre.
       const propios = movs().filter(x => x.tipo === 'gasto' && mesDeGasto(x) === m && !esMarcaDeTarjeta(x));
-      const cargos = pagos().filter(p => esCargoTarjeta(p) && pagoVisible(p, m)).map(p => ({ tipo: 'gasto', medio: 'credito', categoria: p.categoria, tarjetaId: p.tarjetaId, monto: pagoMov(p, m)?.monto || montoEn(p, m) }));
-      const deben = deudasDelMes(m).map(d => ({ tipo: 'gasto', medio: 'deuda', categoria: d.categoria || 'Deudas', monto: d.monto }));
+      const cargos = pagos().filter(p => esCargoTarjeta(p) && pagoVisible(p, m)).map(p => ({ tipo: 'gasto', medio: 'credito', nombre: p.nombre, pagoRef: p.id, categoria: p.categoria, tarjetaId: p.tarjetaId, monto: pagoMov(p, m)?.monto || montoEn(p, m) }));
+      const deben = deudasDelMes(m).map(d => ({ tipo: 'gasto', medio: 'deuda', nombre: d.nombre, deudaRef: d.id, categoria: d.categoria || 'Deudas', monto: d.monto }));
       // Con estado de cuenta importado, la tarjeta cuenta por su total facturado: la diferencia con sus compras y cuotas
       // (saldo que quedó de meses anteriores, intereses, abonos) entra como un ajuste
       const ajustes = tarjetas().map(t => {
@@ -328,7 +332,7 @@ globalThis.FinNucleo = (() => {
     }
     // Pagos recurrentes sin tarjeta que aún no se pagan: ya son gasto del mes, aunque falte marcarlos
     const pendientesRecurrentes = m => resumenPagos(m).pend.filter(x => x.p.tipo !== 'pago_tarjeta' && !esCargoTarjeta(x.p) && !x.mov && montoPago(x.p, m))
-      .map(x => ({ tipo: x.p.tipo, categoria: x.p.categoria || (x.p.tipo === 'gasto' ? 'Cuentas' : ''), persona: x.p.persona, monto: montoPago(x.p, m), pendiente: true }));
+      .map(x => ({ tipo: x.p.tipo, nombre: x.p.nombre, pagoRef: x.p.id, categoria: x.p.categoria || (x.p.tipo === 'gasto' ? 'Cuentas' : ''), persona: x.p.persona, monto: montoPago(x.p, m), pendiente: true }));
     // Registra el pago de una tarjeta. Si cubre el total, deja pagadas todas sus cuotas de ese mes.
     async function registrarPagoTarjeta(rec) {
       const t = rec.tarjetaId;
@@ -419,7 +423,7 @@ globalThis.FinNucleo = (() => {
       return { registrados, cuotas, ajustes, fijos, deudas, porRecibir, montoCuota, G, I, T };
     }
 
-    return { montoEn, cambiarMonto, mesSinEstado, ingresosFijos, ingresoMov, ingresosPorRecibir, mesDeIngreso, ingresoFijoPara, crearIngresoFijo, resumenMes, filasPorPagar, lineasDelMes, movs, tpls, delMes, tarjetas, nombreTarjeta, claveTarjeta, esCredito, deudaTarjeta, detalleTarjetas, resolverTarjeta, mesFacturacion, opcionesMes, pagos, pagoMov, vencimiento, cuotaDelMes, ultimoMesCuota, textoCuota, pagoVisible, montoPago, mesDePagoCompra, mesDeGasto, esMarcaDeTarjeta, comprasTarjeta, esPagoTC, mismoNombre, palabras, GENERICAS, nombreParecido, PLATAFORMAS, fijoIgual, personas, nombrePersona, parteMonto, partesDe, totalDivPago, textoDiv, cargosDivididos, mesReembolso, cuentaPersonas, repartirAtrasado, pagoDeTarjeta, esCargoTarjeta, enTarjeta, cargosPendientes, pagadoEnMes, saldoTarjeta, porPagarMes, faltaTarjeta, atrasados, deudas, deudasDelMes, nombreDeuda, mesPagoDeuda, pagosDeuda, faltaDeudaMes, atrasosDeuda, cuentaDeudas, atrasadosDeuda, gastosDelMes, resumenPagos, porPagarDelMes, salidasDelMes, pendientesRecurrentes, registrarPagoTarjeta, mensajePagoTarjeta, eliminarConCuotas, estadoPago };
+    return { mismoRegistro, registroParecido, montoEn, cambiarMonto, mesSinEstado, ingresosFijos, ingresoMov, ingresosPorRecibir, mesDeIngreso, ingresoFijoPara, crearIngresoFijo, resumenMes, filasPorPagar, lineasDelMes, movs, tpls, delMes, tarjetas, nombreTarjeta, claveTarjeta, esCredito, deudaTarjeta, detalleTarjetas, resolverTarjeta, mesFacturacion, opcionesMes, pagos, pagoMov, vencimiento, cuotaDelMes, ultimoMesCuota, textoCuota, pagoVisible, montoPago, mesDePagoCompra, mesDeGasto, esMarcaDeTarjeta, comprasTarjeta, esPagoTC, mismoNombre, palabras, GENERICAS, nombreParecido, PLATAFORMAS, fijoIgual, personas, nombrePersona, parteMonto, partesDe, totalDivPago, textoDiv, cargosDivididos, mesReembolso, cuentaPersonas, repartirAtrasado, pagoDeTarjeta, esCargoTarjeta, enTarjeta, cargosPendientes, pagadoEnMes, saldoTarjeta, porPagarMes, faltaTarjeta, atrasados, deudas, deudasDelMes, nombreDeuda, mesPagoDeuda, pagosDeuda, faltaDeudaMes, atrasosDeuda, cuentaDeudas, atrasadosDeuda, gastosDelMes, resumenPagos, porPagarDelMes, salidasDelMes, pendientesRecurrentes, registrarPagoTarjeta, mensajePagoTarjeta, eliminarConCuotas, estadoPago };
   }
   return { util, crear };
 })();
