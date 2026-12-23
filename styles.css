@@ -81,7 +81,6 @@ p{margin:6px 0}
 .pago-acc{display:flex;gap:6px}
 .pago-btn{background:var(--acc);color:var(--on-acc);font-size:14px;font-weight:700;padding:7px 16px;border-radius:var(--r2);min-height:44px;min-width:44px}
 .pago-btn.sec{background:var(--card2);color:var(--tx)}
-.pago-btn[data-act^=dividir]{font-size:20px;line-height:1;padding:7px 11px}
 .pago-btn.hecho{background:var(--tint);color:var(--tint-tx)}
 
 /* Bloque de cada tarjeta: el color la distingue de las demás */
@@ -268,3 +267,7 @@ button.bar{display:block;width:100%;padding:8px 0;margin:0;text-align:left;min-h
 label.opcion{color:var(--tx);font-size:16px;margin:10px 0 0;cursor:pointer}
 .card>.form-cab{align-items:center;margin-bottom:6px}
 .card>.form-cab h3{margin:0}
+button.bar-l{width:100%;min-height:44px;align-items:center;text-align:left}
+button.bar-l .ico{width:14px;height:14px;margin-left:4px;vertical-align:-2px;color:var(--mut)}
+/* Con una ventana abierta los avisos van arriba, para no tapar sus botones */
+#modal:not(:empty)~#toast{bottom:auto;top:calc(var(--safe-t) + 10px)}
