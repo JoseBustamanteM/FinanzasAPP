@@ -140,8 +140,9 @@ p{margin:6px 0}
 .tabs .fab:active{background:var(--acc2)}
 
 /* Hoja modal */
+body.fija{position:fixed;left:0;right:0;width:100%}
 .overlay{position:fixed;inset:0;background:rgba(6,24,28,.5);z-index:10;display:flex;align-items:flex-end;justify-content:center}
-.sheet{background:var(--card);width:100%;max-width:560px;max-height:92vh;overflow:auto;border-radius:var(--r) var(--r) 0 0;padding:20px 16px calc(var(--safe-b) + 20px);animation:up .18s ease-out}
+.sheet{background:var(--card);width:100%;max-width:560px;max-height:92vh;overflow:auto;overscroll-behavior:contain;border-radius:var(--r) var(--r) 0 0;padding:20px 16px calc(var(--safe-b) + 20px);animation:up .18s ease-out}
 @keyframes up{from{transform:translateY(40px)}to{transform:none}}
 @media (min-width:700px){.overlay{align-items:center}.sheet{border-radius:var(--r)}}
 @media (prefers-reduced-motion:reduce){.sheet{animation:none}}

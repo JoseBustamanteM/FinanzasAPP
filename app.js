@@ -291,15 +291,22 @@ function toast(msg, action, ms = 3500) {
   if (action) t.querySelector('button').onclick = () => { action.fn(); t.remove(); };
   $('#toast').replaceChildren(t); setTimeout(() => t.remove(), ms);
 }
+// Con una ventana abierta la página de atrás queda fija; al cerrarla vuelve al mismo punto
+function fijarFondo(si) {
+  const b = document.body; if (si === b.classList.contains('fija')) return;
+  if (si) { S.scrollAntes = window.scrollY; b.style.top = `-${S.scrollAntes}px`; b.classList.add('fija'); }
+  else { b.classList.remove('fija'); b.style.top = ''; window.scrollTo(0, S.scrollAntes || 0); }
+}
 function openSheet(html) {
   if (!$('#modal .sheet')) S.volverA = document.activeElement;
   $('#modal').innerHTML = `<div class="overlay" data-act="overlay"><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="hoja-titulo" tabindex="-1">${html}</div></div>`;
+  fijarFondo(true);
   const h = $('#modal h2:not([hidden] *)') || $('#modal h2'); if (h) h.id = 'hoja-titulo';
   ajustarMonto($('#modal form'));
   const f = $('#modal input:not([type=radio]):not([type=checkbox]):not([type=file])');
   if (f && f.offsetParent && !('ontouchstart' in window)) f.focus(); else $('#modal .sheet').focus();
 }
-function closeSheet() { $('#modal').innerHTML = ''; if (S.volverA?.isConnected) S.volverA.focus({ preventScroll: true }); S.volverA = null; }
+function closeSheet() { $('#modal').innerHTML = ''; fijarFondo(false); if (S.volverA?.isConnected) S.volverA.focus({ preventScroll: true }); S.volverA = null; }
 function confirmar(titulo, texto, si = 'Sí', peligro = false, no = 'Cancelar') {
   return new Promise(res => {
     openSheet(`<h2>${esc(titulo)}</h2><p class="mut">${esc(texto)}</p>
