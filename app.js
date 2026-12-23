@@ -294,7 +294,8 @@ function toast(msg, action, ms = 3500) {
 function openSheet(html) {
   if (!$('#modal .sheet')) S.volverA = document.activeElement;
   $('#modal').innerHTML = `<div class="overlay" data-act="overlay"><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="hoja-titulo" tabindex="-1">${html}</div></div>`;
-  const h = $('#modal h2'); if (h) h.id = 'hoja-titulo';
+  const h = $('#modal h2:not([hidden] *)') || $('#modal h2'); if (h) h.id = 'hoja-titulo';
+  ajustarMonto($('#modal form'));
   const f = $('#modal input:not([type=radio]):not([type=checkbox]):not([type=file])');
   if (f && f.offsetParent && !('ontouchstart' in window)) f.focus(); else $('#modal .sheet').focus();
 }
@@ -674,29 +675,30 @@ async function guardarDeudas(f) {
   toast(`${elegidas.length} línea${elegidas.length === 1 ? '' : 's'} guardada${elegidas.length === 1 ? '' : 's'} en Yo debo`);
 }
 // Una deuda que no viene de un estado de cuenta: a quién, qué, cuánto y cuándo se paga
-function abrirNuevaDeuda() {
-  const ps = personas();
-  openSheet(`<form id="f-nueva-deuda" autocomplete="off"><h2>Nueva deuda</h2>
-    <label>Persona<select name="personaId">
-      ${ps.map(t => `<option value="${esc(t.id)}">${esc(t.nombre)}</option>`).join('')}
-      <option value="__nueva" ${ps.length ? '' : 'selected'}>+ Nueva persona…</option></select></label>
-    <div data-persona-nueva ${ps.length ? 'hidden' : ''}><label>Nombre de la persona<input name="personaNueva" maxlength="40" placeholder="Ej: Ana"></label></div>
-    <label>Concepto<input name="nombre" required maxlength="60" placeholder="Ej: Entradas del concierto, préstamo"></label>
-    <label>Monto total<input name="monto" class="big" inputmode="numeric" required placeholder="$0"></label>
+function abrirNuevaDeuda(menu) {
+  const ps = personas(), sola = ps.length === 1 ? ps[0].id : ps.length ? '' : '__nueva';
+  const chip = (v, t) => `<label class="chip-radio"><input type="radio" name="personaId" value="${esc(v)}" ${v === sola ? 'checked' : ''}><span>${esc(t)}</span></label>`;
+  openSheet(`<form id="f-nueva-deuda" class="reg" data-tono="deuda" autocomplete="off">
+    ${cabecera('persona', 'Nueva deuda', menu ? 'nuevo' : '')}
+    ${campoMonto('¿Cuánto debes en total?', 0, 'required')}
+    <p class="lbl">¿A quién le debes?</p>
+    <div class="chips">${ps.map(t => chip(t.id, t.nombre)).join('')}${chip('__nueva', ps.length ? 'Otra persona…' : 'Nueva persona')}</div>
+    <div data-persona-nueva class="ficha entra" hidden>${fila2('Nombre', '<input name="personaNueva" maxlength="40" placeholder="Ej: Ana">')}</div>
+    <div class="ficha">${fila2('Concepto', '<input name="nombre" required maxlength="60" placeholder="Ej: Entradas, préstamo">')}
+      ${fila2('<span data-mes-lb>Mes de pago</span>', `<select name="mes">${opcionesMes(S.mes, S.mes)}</select>`)}</div>
     <p class="lbl">Cuotas</p>
-    <div class="chips">${[[1, 'Sin cuotas'], [2, '2'], [3, '3'], [6, '6']].map(([n, t]) => `<button type="button" class="chip ${n === 1 ? 'on' : ''}" data-act="chip-cuotas-deuda" data-n="${n}">${t}</button>`).join('')}
+    <div class="chips">${[[1, 'Sin cuotas'], [2, '2'], [3, '3'], [6, '6']].map(([n, t]) => `<button type="button" class="chip" data-act="chip-cuotas-deuda" data-n="${n}">${t}</button>`).join('')}
       <input name="cuotasOtra" class="chip-input" inputmode="numeric" placeholder="Otra" aria-label="Otro número de cuotas"><input type="hidden" name="cuotas" value="1"></div>
-    <label><span data-mes-lb>Mes de pago</span><select name="mes">${opcionesMes(S.mes, S.mes)}</select></label>
-    <p class="mut small" data-info-deuda>Se registra como gasto del mes de pago y queda en Yo debo hasta que la pagues.</p>
-    <div class="err" id="err"></div>
-    <div class="acts"><button type="button" class="btn sec" data-act="cerrar">Cancelar</button><button class="btn">Guardar</button></div></form>`);
+    <p class="mut small" data-info-deuda></p>
+    ${pie()}</form>`);
+  actualizarNuevaDeuda($('#f-nueva-deuda'));
 }
 function actualizarNuevaDeuda(f) {
   f.querySelector('[data-persona-nueva]').hidden = f.elements.personaId.value !== '__nueva';
   const n = +f.elements.cuotas.value || 1, otra = !!f.elements.cuotasOtra.value, total = parseMonto(f.elements.monto.value);
   f.querySelectorAll('[data-act=chip-cuotas-deuda]').forEach(b => b.classList.toggle('on', !otra && +b.dataset.n === n));
   f.elements.cuotasOtra.classList.toggle('on', otra);
-  f.querySelector('[data-mes-lb]').textContent = n > 1 ? 'Mes de la primera cuota' : 'Mes de pago';
+  f.querySelector('[data-mes-lb]').textContent = n > 1 ? 'Primera cuota' : 'Mes de pago';
   f.querySelector('[data-info-deuda]').textContent = n > 1 && total
     ? `${n} cuotas de ${clp(Math.round(total / n))}. Cada cuota se registra como gasto de su mes y queda en Yo debo hasta que la pagues.`
     : 'Se registra como gasto del mes de pago y queda en Yo debo hasta que la pagues.';
@@ -707,6 +709,7 @@ async function guardarNuevaDeuda(f) {
   if (!(total > 0)) throw new Error('Ingresa el monto');
   if (n > 72) throw new Error('Revisa el número de cuotas');
   let personaId = f.elements.personaId.value;
+  if (!personaId) throw new Error('Elige a quién le debes');
   if (personaId === '__nueva') {
     const nom = f.elements.personaNueva.value.trim();
     if (!nom) throw new Error('Escribe el nombre de la persona');
@@ -718,16 +721,14 @@ async function guardarNuevaDeuda(f) {
   toast(`Deuda con ${nombrePersona(personaId)} registrada`);
 }
 function abrirDeuda(d) {
-  openSheet(`<form id="f-deuda" data-id="${esc(d.id)}" autocomplete="off"><h2>Deuda con ${esc(nombrePersona(d.personaId))}</h2>
-    <label>Nombre<input name="nombre" required maxlength="60" value="${esc(bonito(d.nombre))}"></label>
+  openSheet(`<form id="f-deuda" class="reg" data-tono="deuda" data-id="${esc(d.id)}" autocomplete="off">
+    ${cabecera('persona', `Deuda con ${nombrePersona(d.personaId)}`)}
+    ${campoMonto(d.cuotasTotal > 1 ? '¿Cuánto te corresponde por cuota?' : '¿Cuánto te corresponde?', d.monto, '', d.lineaMonto ? `<p class="ayuda">En su estado de cuenta son ${clp(d.lineaMonto)}${d.cuotasTotal > 1 ? ' por cuota' : ''}</p>` : '')}
+    <div class="ficha">${fila2('Nombre', `<input name="nombre" required maxlength="60" value="${esc(bonito(d.nombre))}">`)}
+      ${d.cuotasTotal > 1 ? fila2('Cuota de este mes', `<input name="cuotaProx" inputmode="numeric" value="${cuotaDelMes(d, S.mes)}">`) + fila2('Total de cuotas', `<input name="cuotaTotal" inputmode="numeric" value="${d.cuotasTotal}">`) : ''}</div>
     ${notaOriginal(d, d.nombre)}
-    <label>Te corresponde por cuota<input name="monto" class="big" inputmode="numeric" value="${fmtNum(d.monto)}"></label>
-    ${d.lineaMonto ? `<p class="mut small">Valor de la línea en su estado de cuenta: ${clp(d.lineaMonto)}${d.cuotasTotal > 1 ? ' por cuota' : ''}.</p>` : ''}
-    ${d.cuotasTotal > 1 ? `<div class="two"><label>Cuota de este mes<input name="cuotaProx" inputmode="numeric" value="${cuotaDelMes(d, S.mes)}"></label>
-      <label>Total de cuotas<input name="cuotaTotal" inputmode="numeric" value="${d.cuotasTotal}"></label></div>` : ''}
-    <div class="err" id="err"></div>
-    <div class="acts"><button type="button" class="btn sec" data-act="cerrar">Cancelar</button><button class="btn">Guardar</button></div>
-    <button type="button" class="btn danger" data-act="borrar-deuda" data-id="${esc(d.id)}">Eliminar</button></form>`);
+    <button type="button" class="btn danger" data-act="borrar-deuda" data-id="${esc(d.id)}">Eliminar</button>
+    ${pie()}</form>`);
 }
 async function guardarDeuda(f) {
   const d = S.items.get(f.dataset.id); if (!d) return;
@@ -1022,15 +1023,39 @@ function categoriasFrecuentes(tipo) {
   const base = tipo === 'ingreso' ? ['Sueldo', 'Otros'] : ['Comida', 'Supermercado', 'Bencina', 'Compras', 'Cuentas', 'Salud'];
   return [...new Set([...Object.keys(n).sort((a, b) => n[b] - n[a]), ...base])].filter(c => c !== 'Saldo anterior y ajustes' && c !== 'Deudas').slice(0, 6);
 }
+// ---------- Piezas de los formularios de registro
+// Cabecera con el ícono del tipo, el monto en su bloque de color, y los datos en fichas de filas
+const cabecera = (icono, titulo, cambiar = '', extra = '') => `<div class="reg-cab"><span class="ic" data-cab-ic aria-hidden="true">${ico(icono)}</span><h2 ${extra}>${esc(titulo)}</h2>${cambiar ? `<button type="button" class="link" data-act="${cambiar}">Cambiar</button>` : ''}</div>`;
+const campoMonto = (pregunta, monto, extra = '', debajo = '') => `<div class="heroe"><label><span data-pregunta>${esc(pregunta)}</span>
+    <span class="cifra"><i aria-hidden="true">$</i><input name="monto" inputmode="numeric" value="${monto ? fmtNum(monto) : ''}" placeholder="0" ${extra}></span></label>${debajo}</div>`;
+const fila2 = (texto, control) => `<label class="fila"><span>${texto}</span>${control}</label>`;
+const interruptor = (nombre, texto, on = false, detalle = '') => `<label class="fila"><span>${texto}${detalle ? `<small>${detalle}</small>` : ''}</span><input type="checkbox" role="switch" class="sw" name="${nombre}" ${on ? 'checked' : ''}></label>`;
+const pista = (nombre, opciones, sel, extra = '') => `<div class="seg pista" style="--n:${Object.keys(opciones).length}" ${extra}>${Object.entries(opciones).map(([k, v]) => `<label><input type="radio" name="${nombre}" value="${k}" ${k === sel ? 'checked' : ''}><span>${v}</span></label>`).join('')}</div>`;
+const pie = (cancelar = 'Cancelar') => `<div class="pie"><div class="err" id="err" role="alert"></div><div class="acts"><button type="button" class="btn sec" data-act="cerrar">${cancelar}</button><button class="btn" data-guardar>Guardar</button></div></div>`;
+// Categorías a un toque; "Otra" abre el campo para escribirla
+function campoCategoria(tipos, actual, placeholder = 'Escribe o elige una') {
+  const chips = t => { const lista = categoriasFrecuentes(t); if (actual && !lista.some(c => mismoNombre(c, actual))) lista.unshift(actual);
+    return `<div class="chips" data-show="${t}">${lista.map(c => `<button type="button" class="chip" data-act="chip-cat" data-v="${esc(c)}">${esc(c)}</button>`).join('')}<button type="button" class="chip" data-act="chip-otra">+ Nueva</button></div>`; };
+  return `<div data-show="${tipos.join(' ')}"><p class="lbl">Categoría</p>${tipos.map(chips).join('')}
+    <div class="ficha" data-otra-cat hidden>${fila2('Otra categoría', `<input name="categoria" list="dl-cat" maxlength="40" value="${esc(actual || '')}" placeholder="${placeholder}">`)}</div></div>`;
+}
+// El campo del monto crece con la cifra, y Guardar dice cuánto se va a guardar
+function ajustarMonto(f) {
+  const i = f?.querySelector('.cifra input'); if (!i) return;
+  const v = i.value || '0', puntos = (v.match(/\./g) || []).length;
+  i.closest('.cifra').classList.toggle('larga', v.length > 9);
+  i.style.width = `calc(${v.length - puntos}ch + ${puntos * 0.5}ch + 4px)`;
+  const b = f.querySelector('[data-guardar]'); if (b) b.textContent = parseMonto(i.value) ? `Guardar ${clp(parseMonto(i.value))}` : 'Guardar';
+}
 function tarjetaCampo(r) {
   const ts = tarjetas();
   const sel = nombreTarjeta(r.tarjetaId) ? r.tarjetaId : (!r.id ? tarjetaMasUsada() : '');
-  return `<div data-tarjeta><label>Tarjeta<select name="tarjetaId">
+  return `<div data-tarjeta class="ficha entra">${fila2('Tarjeta', `<select name="tarjetaId">
       <option value="">Sin especificar</option>
       ${ts.map(t => `<option value="${esc(t.id)}" ${t.id === sel ? 'selected' : ''}>${esc(t.nombre)}</option>`).join('')}
       <option value="__nueva">+ Agregar tarjeta…</option>
-    </select></label>
-    <div data-tarjeta-nueva><label>Nombre de la tarjeta<input name="tarjetaNueva" maxlength="40" placeholder="Ej: CMR Falabella, BCI"></label></div></div>`;
+    </select>`)}
+    <div data-tarjeta-nueva>${fila2('Nombre', '<input name="tarjetaNueva" maxlength="40" placeholder="Ej: CMR Falabella">')}</div></div>`;
 }
 function formHTML(r, isTpl) {
   const tipo = r.tipo || 'gasto', medio = r.medio || 'debito';
@@ -1042,51 +1067,50 @@ function formHTML(r, isTpl) {
   const paso1 = nuevo && !r.tipo;
   const verTipo = isTpl || !!r.id;
   const titulo = isTpl ? (r.id ? 'Editar atajo' : 'Nuevo atajo') : r.id ? 'Editar movimiento' : r.pagoId || r.pagoDeuda ? 'Pagar' : r.reembolso || r.reembolsoMes ? 'Te pagó' : '';
-  const chips = t => `<div class="chips" data-show="${t}">${categoriasFrecuentes(t).map(c => `<button type="button" class="chip" data-act="chip-cat" data-v="${esc(c)}">${esc(c)}</button>`).join('')}</div>`;
-  const opcion = (t, ic, b, sm) => `<button type="button" class="opcion" data-act="elegir-tipo" data-tipo="${t}"><span class="ic" aria-hidden="true">${ico(ic)}</span><span><b>${b}</b><small>${sm}</small></span></button>`;
-  return `<form id="f-mov" data-tpl="${isTpl ? 1 : 0}" data-id="${esc(r.id || '')}" data-nuevo="${nuevo ? 1 : ''}" data-pago-id="${esc(r.pagoId || '')}" data-pago-mes="${esc(r.pagoMes || '')}" data-persona="${esc(r.personaId || '')}" data-deuda="${r.pagoDeuda ? 1 : ''}" data-deuda-mes="${esc(r.deudaMes || r.reembolsoMes || '')}" data-ingreso="${esc(r.ingresoId || '')}" data-ingreso-mes="${esc(r.ingresoMes || '')}" autocomplete="off">
+  const opcion = (t, ic, b, sm) => `<button type="button" class="opcion" data-tono="${t}" data-act="elegir-tipo" data-tipo="${t}"><span class="ic" aria-hidden="true">${ico(ic)}</span><span><b>${b}</b><small>${sm}</small></span></button>`;
+  return `<form id="f-mov" class="reg" data-tpl="${isTpl ? 1 : 0}" data-id="${esc(r.id || '')}" data-nuevo="${nuevo ? 1 : ''}" data-pago-id="${esc(r.pagoId || '')}" data-pago-mes="${esc(r.pagoMes || '')}" data-persona="${esc(r.personaId || '')}" data-deuda="${r.pagoDeuda ? 1 : ''}" data-deuda-mes="${esc(r.deudaMes || r.reembolsoMes || '')}" data-ingreso="${esc(r.ingresoId || '')}" data-ingreso-mes="${esc(r.ingresoMes || '')}" autocomplete="off">
     ${paso1 ? `<div data-paso1>
       <h2>¿Qué quieres registrar?</h2>
       ${opcion('gasto', 'bolsa', 'Compra', 'Con débito, crédito o efectivo')}
       ${opcion('ingreso', 'ingreso', 'Ingreso', 'Sueldo, venta o reembolso recibido')}
       ${opcion('transferencia', 'transferencia', 'Transferencia', 'Dinero enviado a otra persona')}
-      <button type="button" class="opcion" data-act="nuevo-pago"><span class="ic" aria-hidden="true">${ico('repetir')}</span><span><b>Pago fijo</b><small>Arriendo, cuentas o suscripción mensual</small></span></button>
-      <button type="button" class="opcion" data-act="nueva-deuda"><span class="ic" aria-hidden="true">${ico('persona')}</span><span><b>Deuda</b><small>Monto que debes a otra persona</small></span></button>
+      <button type="button" class="opcion" data-tono="fijo" data-act="nuevo-pago" data-menu="1"><span class="ic" aria-hidden="true">${ico('repetir')}</span><span><b>Pago fijo</b><small>Arriendo, cuentas o suscripción mensual</small></span></button>
+      <button type="button" class="opcion" data-tono="deuda" data-act="nueva-deuda" data-menu="1"><span class="ic" aria-hidden="true">${ico('persona')}</span><span><b>Deuda</b><small>Monto que debes a otra persona</small></span></button>
       <div class="acts"><button type="button" class="btn sec" data-act="cerrar">Cancelar</button></div>
     </div>` : ''}
     <div data-paso2 ${paso1 ? 'hidden' : ''}>
-    <div class="form-cab"><h2 data-titulo data-fijo="${esc(titulo)}">${esc(titulo || 'Nueva compra')}</h2>${paso1 ? '<button type="button" class="link" data-act="cambiar-tipo">Cambiar</button>' : ''}</div>
-    ${isTpl ? `<label>Nombre del atajo<input name="nombre" required maxlength="40" value="${esc(r.nombre || '')}" placeholder="Ej: Bencina, Plata a Juan"></label>` : ''}
-    <div class="seg" ${verTipo ? '' : 'hidden'}>${Object.entries({ ...TIPOS, gasto: 'Compra' }).filter(([k]) => k !== 'pago_tarjeta' || tipo === 'pago_tarjeta').map(([k, v]) => `<label><input type="radio" name="tipo" value="${k}" ${k === tipo ? 'checked' : ''}><span>${v}</span></label>`).join('')}</div>
-    ${nuevo ? `<div data-show="gasto"><label class="btn sec foto-btn">${ico('camara')} Leer comprobante<input type="file" id="foto-mov" accept="image/*" hidden></label></div>
-      <p class="mut small" id="foto-estado" hidden></p>` : ''}
-    <label>Monto${isTpl ? ' (vacío si cambia cada vez)' : ''}<input name="monto" class="big" inputmode="numeric" value="${r.monto ? fmtNum(r.monto) : ''}" placeholder="$0" ${isTpl ? '' : 'required'}></label>
-    <label>Descripción (opcional)<input name="nota" maxlength="120" value="${esc(bonito(r.nota))}" placeholder="Ej: Zapatillas, sueldo de diciembre"></label>
+    ${cabecera(ICON[tipo], titulo || 'Nueva compra', paso1 ? 'cambiar-tipo' : '', `data-titulo data-fijo="${esc(titulo)}"`)}
+    ${verTipo ? pista('tipo', Object.fromEntries(Object.entries({ ...TIPOS, gasto: 'Compra' }).filter(([k]) => k !== 'pago_tarjeta' || tipo === 'pago_tarjeta')), tipo)
+      : `<div hidden>${Object.keys(TIPOS).filter(k => k !== 'pago_tarjeta' || tipo === 'pago_tarjeta').map(k => `<input type="radio" name="tipo" value="${k}" ${k === tipo ? 'checked' : ''}>`).join('')}</div>`}
+    ${campoMonto('Monto', r.monto, isTpl ? '' : 'required', nuevo ? `<div data-show="gasto"><label class="foto-btn">${ico('camara')} Leer comprobante<input type="file" id="foto-mov" accept="image/*" hidden></label></div>` : '')}
+    ${nuevo ? '<p class="mut small" id="foto-estado" role="status" hidden></p>' : ''}
+    <div class="ficha">
+      ${isTpl ? fila2('Nombre del atajo', `<input name="nombre" required maxlength="40" value="${esc(r.nombre || '')}" placeholder="Ej: Bencina">`) : ''}
+      <div data-show="transferencia">${fila2('Para', `<input name="persona" list="dl-per" value="${esc(r.persona || '')}" placeholder="Nombre de la persona">`)}</div>
+      ${fila2('Descripción', `<input name="nota" maxlength="120" value="${esc(bonito(r.nota))}" placeholder="Opcional">`)}
+      ${isTpl ? '' : fila2('Fecha', `<input type="date" name="fecha" required value="${esc(r.fecha || hoy())}">`)}
+    </div>
     ${notaOriginal(r, r.nota)}
-    <div data-show="transferencia"><label>Destinatario<input name="persona" list="dl-per" value="${esc(r.persona || '')}" placeholder="Nombre de la persona"></label></div>
-    <div data-show="gasto"><p class="lbl">Medio de pago</p><div class="seg">${Object.entries(MEDIOS).map(([k, v]) => `<label><input type="radio" name="medio" value="${k}" ${k === medio ? 'checked' : ''}><span>${v}</span></label>`).join('')}</div></div>
+    <div data-show="gasto"><p class="lbl">Medio de pago</p>${pista('medio', MEDIOS, medio)}</div>
     ${tarjetaCampo(r)}
-    ${isTpl || r.pagoId || r.id ? '' : `<div data-cuotas-campo><p class="lbl">Cuotas</p>
+    ${isTpl || r.pagoId || r.id ? '' : `<div data-cuotas-campo class="entra"><p class="lbl">Cuotas</p>
       <div class="chips">${[[1, 'Sin cuotas'], [3, '3'], [6, '6'], [12, '12']].map(([n, t]) => `<button type="button" class="chip" data-act="chip-cuotas" data-n="${n}">${t}</button>`).join('')}
         <input name="cuotasOtra" class="chip-input" inputmode="numeric" placeholder="Otra" aria-label="Otro número de cuotas"><input type="hidden" name="cuotas"></div>
-      <div data-valor-cuota hidden><label>Valor de cada cuota<input name="valorCuota" inputmode="numeric" placeholder="Automático"></label></div>
+      <div data-valor-cuota class="ficha entra" hidden>${fila2('Valor de cada cuota', '<input name="valorCuota" inputmode="numeric" placeholder="Automático">')}</div>
       <p class="mut small" data-cuotas-info hidden></p></div>`}
-    <div data-show="gasto ingreso"><label>Categoría<input name="categoria" list="dl-cat" value="${esc(r.categoria || '')}" placeholder="Escribe o elige una"></label>
-      ${isTpl ? '' : chips('gasto') + chips('ingreso')}</div>
-    ${isTpl ? '' : `<div data-bencina class="two"><label>Litros<input name="litros" inputmode="decimal" value="${r.litros ? String(r.litros).replace('.', ',') : ''}" placeholder="Opcional"></label>
-      <label>Kilometraje<input name="km" inputmode="numeric" value="${r.km ? fmtNum(r.km) : ''}" placeholder="Opcional"></label></div>
-      <label>Fecha<input type="date" name="fecha" required value="${esc(r.fecha || hoy())}"></label>`}
-    ${isTpl || r.pagoId ? '' : `<div data-fact><label><span data-fact-lb>Mes de cobro</span><select name="factMes">${opcionesMes(mesFact, mesFact)}</select></label>
+    ${isTpl || r.pagoId ? '' : `<div data-fact class="entra"><div class="ficha">${fila2('<span data-fact-lb>Se cobra en</span>', `<select name="factMes">${opcionesMes(mesFact, mesFact)}</select>`)}</div>
       ${r.id ? '' : '<p class="mut small" data-fact-info hidden></p>'}</div>`}
-    ${nuevo && !r.ingresoId ? `<div data-show="ingreso"><label class="chk" style="margin-top:14px"><input type="checkbox" name="mensual" ${r.mensual ? 'checked' : ''}> Se repite todos los meses</label>
-      <p class="mut small">Cuenta solo desde ese mes, sin registrarlo de nuevo. Lo cambias en Pagos, Fijos.</p></div>` : ''}
-    ${nuevo ? `<label class="chk" style="margin-top:14px"><input type="checkbox" name="comoAtajo"> Guardar también como atajo</label>
-      <div data-atajo hidden><label>Nombre del atajo<input name="nombreAtajo" maxlength="40" placeholder="Ej: Plata a Juan"></label></div>` : ''}
-    <div class="err" id="err"></div>
-    <div class="acts"><button type="button" class="btn sec" data-act="cerrar">Cancelar</button><button class="btn">Guardar</button></div>
-    ${!isTpl && r.id && r.tipo === 'gasto' && !r.pagoId ? `<button type="button" class="btn sec" data-act="dividir-mov" data-id="${esc(r.id)}">÷ Dividir con otra persona</button>` : ''}
+    ${campoCategoria(['gasto', 'ingreso'], r.categoria)}
+    ${isTpl ? '' : `<div data-bencina class="ficha entra">${fila2('Litros', `<input name="litros" inputmode="decimal" value="${r.litros ? String(r.litros).replace('.', ',') : ''}" placeholder="Opcional">`)}
+      ${fila2('Kilometraje', `<input name="km" inputmode="numeric" value="${r.km ? fmtNum(r.km) : ''}" placeholder="Opcional">`)}</div>`}
+    ${nuevo ? `<div class="ficha">
+      ${r.ingresoId ? '' : `<div data-show="ingreso">${interruptor('mensual', 'Se repite todos los meses', r.mensual, 'Cuenta solo, sin registrarlo de nuevo')}</div>`}
+      ${interruptor('comoAtajo', 'Guardar como atajo')}
+      <div data-atajo hidden>${fila2('Nombre del atajo', '<input name="nombreAtajo" maxlength="40" placeholder="Ej: Plata a Juan">')}</div></div>` : ''}
+    ${!isTpl && r.id && r.tipo === 'gasto' && !r.pagoId ? `<button type="button" class="btn sec" data-act="dividir-mov" data-id="${esc(r.id)}">Dividir con otra persona</button>` : ''}
     ${!isTpl && r.id && esCredito(r) && !r.pagoId ? `<button type="button" class="btn sec" data-act="convertir-fijo" data-id="${esc(r.id)}">Convertir en pago fijo</button>` : ''}
     ${r.id ? `<button type="button" class="btn danger" data-act="${isTpl ? 'borrar-atajo' : 'borrar-mov'}" data-id="${esc(r.id)}">${!isTpl && (r.pagoId || r.pagoDeuda || r.reembolso) ? 'Quitar pagado (eliminar este pago)' : 'Eliminar'}</button>` : ''}
+    ${pie()}
     </div>
     <datalist id="dl-cat">${cats.map(c => `<option value="${esc(c)}">`).join('')}</datalist>
     <datalist id="dl-per">${pers.map(c => `<option value="${esc(c)}">`).join('')}</datalist>
@@ -1116,33 +1140,37 @@ function pagoFormHTML(r) {
   // El pago mensual de una tarjeta se crea desde la tarjeta: aquí solo aparece al editarlo
   const tipos = { gasto: TIPOS.gasto, transferencia: TIPOS.transferencia, ...(tipo === 'pago_tarjeta' ? { pago_tarjeta: TIPOS.pago_tarjeta } : {}) };
   const cats = [...new Set([...CATEGORIAS, ...movs().map(x => x.categoria).filter(Boolean)])];
-  return `<form id="f-pago" data-id="${esc(r.id || '')}" autocomplete="off">
-    <h2>${r.tipo === 'pago_tarjeta' ? (r.id ? 'Editar pago de tarjeta' : 'Pago mensual de la tarjeta') : r.id ? 'Editar pago fijo' : 'Nuevo pago fijo'}</h2>
-    <label>Nombre<input name="nombre" required maxlength="40" value="${esc(bonito(r.nombre))}" placeholder="Ej: Arriendo, luz, colegio"></label>
+  const tarjeta = r.tipo === 'pago_tarjeta';
+  return `<form id="f-pago" class="reg" data-tono="fijo" data-id="${esc(r.id || '')}" autocomplete="off">
+    ${cabecera(tarjeta ? 'tarjeta' : 'repetir', tarjeta ? (r.id ? 'Editar pago de tarjeta' : 'Pago mensual de la tarjeta') : r.id ? 'Editar pago fijo' : 'Nuevo pago fijo', r.menu ? 'nuevo' : '')}
+    ${campoMonto('¿Cuánto pagas al mes?', montoEn(r, S.mes), '', '<p class="ayuda">Déjalo en 0 si cambia cada mes</p>')}
+    <div class="ficha">
+      ${fila2('Nombre', `<input name="nombre" required maxlength="40" value="${esc(bonito(r.nombre))}" placeholder="Ej: Arriendo, luz">`)}
+      ${fila2('Vence el día', `<input name="dia" type="number" min="1" max="31" step="1" inputmode="numeric" required value="${esc(r.dia || '')}" placeholder="1 a 31">`)}
+      ${campoAplicar(r)}
+    </div>
     ${notaOriginal(r, r.nombre)}
-    <label>Día de vencimiento (1 a 31)<input name="dia" type="number" min="1" max="31" step="1" inputmode="numeric" required value="${esc(r.dia || '')}" placeholder="Ej: 5"></label>
-    <div class="seg">${Object.entries(tipos).map(([k, v]) => `<label><input type="radio" name="tipo" value="${k}" ${k === tipo ? 'checked' : ''}><span>${v}</span></label>`).join('')}</div>
-    <label>Monto (vacío si cambia cada mes)<input name="monto" class="big" inputmode="numeric" value="${montoEn(r, S.mes) ? fmtNum(montoEn(r, S.mes)) : ''}" placeholder="$0"></label>
-    ${campoAplicar(r)}
-    <div data-show="gasto transferencia"><div class="two"><label>Cuota de este mes<input name="cuotaProx" inputmode="numeric" value="${r.cuotasTotal ? cuotaDelMes(r, S.mes) : ''}" placeholder="Opcional"></label>
-      <label>Total de cuotas<input name="cuotaTotal" inputmode="numeric" value="${r.cuotasTotal || ''}" placeholder="Opcional"></label></div>
-    <p class="mut small">Usa las cuotas si este pago tiene fin, como una compra en 12 cuotas. La cuota avanza sola cada mes.</p></div>
-    <div data-show="gasto"><label>Categoría<input name="categoria" list="dl-cat" value="${esc(r.categoria || '')}" placeholder="Ej: Cuentas"></label>
-      <div class="seg">${Object.entries(MEDIOS).map(([k, v]) => `<label><input type="radio" name="medio" value="${k}" ${k === medio ? 'checked' : ''}><span>${v}</span></label>`).join('')}</div></div>
+    <p class="lbl">Tipo de pago</p>${pista('tipo', tipos, tipo)}
+    <div data-show="transferencia" class="ficha entra">${fila2('Para', `<input name="persona" value="${esc(r.persona || '')}" placeholder="Nombre de la persona">`)}</div>
+    <div data-show="gasto"><p class="lbl">Medio de pago</p>${pista('medio', MEDIOS, medio)}</div>
     ${tarjetaCampo(r)}
-    <div data-show="transferencia"><label>Persona<input name="persona" value="${esc(r.persona || '')}" placeholder="¿A quién?"></label></div>
-    <label>Nota<input name="nota" maxlength="120" value="${esc(r.nota || '')}" placeholder="Opcional"></label>
-    <div class="err" id="err"></div>
-    <div class="acts"><button type="button" class="btn sec" data-act="cerrar">Cancelar</button><button class="btn">Guardar</button></div>
-    ${r.id && r.tipo !== 'pago_tarjeta' ? `<button type="button" class="btn sec" data-act="dividir-pago" data-id="${esc(r.id)}">÷ Dividir con otra persona</button>` : ''}
+    ${campoCategoria(['gasto'], r.categoria, 'Ej: Cuentas')}
+    <div class="ficha">
+      <div data-show="gasto transferencia">${interruptor('conCuotas', 'Termina después de unas cuotas', !!r.cuotasTotal, 'La cuota avanza sola cada mes')}
+        <div data-cuotas-fijo>${fila2('Cuota de este mes', `<input name="cuotaProx" inputmode="numeric" value="${r.cuotasTotal ? cuotaDelMes(r, S.mes) : ''}" placeholder="1">`)}
+          ${fila2('Total de cuotas', `<input name="cuotaTotal" inputmode="numeric" value="${r.cuotasTotal || ''}" placeholder="Ej: 12">`)}</div></div>
+      ${fila2('Nota', `<input name="nota" maxlength="120" value="${esc(r.nota || '')}" placeholder="Opcional">`)}
+    </div>
+    ${r.id && !tarjeta ? `<button type="button" class="btn sec" data-act="dividir-pago" data-id="${esc(r.id)}">Dividir con otra persona</button>` : ''}
     ${botonTerminar(r)}
     ${r.id ? `<button type="button" class="btn danger" data-act="borrar-pago" data-id="${esc(r.id)}">${botonTerminar(r) ? 'Eliminar de todos los meses' : 'Eliminar'}</button>` : ''}
+    ${pie()}
     <datalist id="dl-cat">${cats.map(c => `<option value="${esc(c)}">`).join('')}</datalist>
   </form>`;
 }
 // Al editar un fijo que ya tiene meses pasados: desde cuándo vale el monto nuevo, y cómo dejar de tenerlo
 const campoAplicar = r => (r.id && !r.cuotasTotal && r.tipo !== 'pago_tarjeta' && (r.desde || '') < S.mes
-  ? `<label>Si cambias el monto, vale<select name="aplicar"><option value="mes">Desde ${mesLabel(S.mes).toLowerCase()}</option><option value="todos">En todos los meses</option></select></label>` : '');
+  ? fila2('El monto vale', `<select name="aplicar"><option value="mes">Desde ${mesLabel(S.mes).toLowerCase()}</option><option value="todos">En todos los meses</option></select>`) : '');
 const botonTerminar = r => (r.id && !r.cuotasTotal && r.tipo !== 'pago_tarjeta' && (r.desde || '') < S.mes && !r.hasta
   ? `<button type="button" class="btn sec" data-act="terminar-fijo" data-id="${esc(r.id)}">Terminar desde ${mesLabel(S.mes).toLowerCase()}</button>` : '');
 function conMontoDesde(prev, rec, monto, aplicar) {
@@ -1166,16 +1194,16 @@ function filaIngreso(g, m) {
       : `<button class="pago-btn" data-act="recibir-ingreso" data-id="${esc(g.id)}">Recibir</button>`}</div></div></div>`;
 }
 function abrirIngresoFijo(g) {
-  openSheet(`<form id="f-ingreso" data-id="${esc(g.id)}" autocomplete="off"><h2>Editar ingreso fijo</h2>
-    <label>Nombre<input name="nombre" required maxlength="40" value="${esc(g.nombre)}"></label>
-    <label>Monto<input name="monto" class="big" inputmode="numeric" required value="${fmtNum(montoEn(g, S.mes))}"></label>
-    ${campoAplicar(g)}
-    <label>Categoría<input name="categoria" maxlength="40" value="${esc(g.categoria)}"></label>
-    <label>Día en que lo recibes (1 a 31)<input name="dia" type="number" min="1" max="31" inputmode="numeric" required value="${esc(g.dia)}"></label>
-    <div class="err" id="err"></div>
-    <div class="acts"><button type="button" class="btn sec" data-act="cerrar">Cancelar</button><button class="btn">Guardar</button></div>
+  openSheet(`<form id="f-ingreso" class="reg" data-tono="ingreso" data-id="${esc(g.id)}" autocomplete="off">
+    ${cabecera('ingreso', 'Editar ingreso fijo')}
+    ${campoMonto('¿Cuánto recibes al mes?', montoEn(g, S.mes), 'required')}
+    <div class="ficha">${fila2('Nombre', `<input name="nombre" required maxlength="40" value="${esc(g.nombre)}">`)}
+      ${fila2('Lo recibes el día', `<input name="dia" type="number" min="1" max="31" inputmode="numeric" required value="${esc(g.dia)}">`)}
+      ${fila2('Categoría', `<input name="categoria" maxlength="40" value="${esc(g.categoria)}">`)}
+      ${campoAplicar(g)}</div>
     ${botonTerminar(g)}
-    <button type="button" class="btn danger" data-act="borrar-ingreso" data-id="${esc(g.id)}">Eliminar de todos los meses</button></form>`);
+    <button type="button" class="btn danger" data-act="borrar-ingreso" data-id="${esc(g.id)}">Eliminar de todos los meses</button>
+    ${pie()}</form>`);
 }
 async function guardarIngresoFijo(f) {
   const prev = S.items.get(f.dataset.id), v = k => (f.elements[k]?.value || '').trim(), monto = parseMonto(v('monto')), dia = parseInt(v('dia'), 10);
@@ -1197,7 +1225,9 @@ async function guardarPago(f) {
   const { categoria, medio, persona, nota, tarjetaId: tj, cuotasTotal, cuotasPrevias, montosPrevios, ...resto } = prev || {};
   const monto = parseMonto(g('monto'));
   let rec = { ...resto, id, kind: 'pag', ...(prev ? renombrar(prev, prev.nombre, g('nombre'), 'nombre') : { nombre: g('nombre') || 'Pago' }), dia, tipo, monto, desde: prev?.desde || (S.mes < mesActual ? S.mes : mesActual) };
-  const cTotal = tipo === 'pago_tarjeta' ? 0 : parseMonto(g('cuotaTotal')), cProx = parseMonto(g('cuotaProx')) || 1;
+  const conCuotas = f.elements.conCuotas.checked;
+  if (conCuotas && tipo !== 'pago_tarjeta' && !(parseMonto(g('cuotaTotal')) > 0)) throw new Error('Escribe el total de cuotas, o apaga esa opción');
+  const cTotal = tipo === 'pago_tarjeta' || !conCuotas ? 0 : parseMonto(g('cuotaTotal')), cProx = parseMonto(g('cuotaProx')) || 1;
   if (cTotal) {
     if (cProx > cTotal) throw new Error('La cuota de este mes no puede ser mayor que el total');
     const previas = cProx - 1 - difMes(rec.desde, S.mes);
@@ -1417,6 +1447,11 @@ function actualizarForm(f) {
   f.querySelectorAll('[data-show]').forEach(el => { el.hidden = !el.dataset.show.split(' ').includes(tipo); });
   const credito = tipo === 'gasto' && f.querySelector('input[name=medio]:checked')?.value === 'credito';
   const tit = f.querySelector('[data-titulo]');
+  if (f.id === 'f-mov') {
+    f.dataset.tono = tipo; f.querySelector('[data-cab-ic]').innerHTML = ico(ICON[tipo]);
+    f.querySelector('[data-pregunta]').textContent = f.dataset.tpl === '1' ? 'Monto (déjalo en 0 si cambia cada vez)' : { gasto: '¿Cuánto gastaste?', ingreso: '¿Cuánto recibiste?', transferencia: '¿Cuánto enviaste?' }[tipo] || '¿Cuánto pagaste?';
+  }
+  ajustarMonto(f);
   if (tit && !tit.dataset.fijo) tit.textContent = { gasto: 'Nueva compra', ingreso: 'Nuevo ingreso', transferencia: 'Nueva transferencia' }[tipo] || 'Nuevo movimiento';
   const cc = f.querySelector('[data-cuotas-campo]'); if (cc) cc.hidden = !credito;
   if (f.elements.cuotas) {
@@ -1428,6 +1463,12 @@ function actualizarForm(f) {
   }
   const catV = (f.elements.categoria?.value || '').trim().toLowerCase();
   f.querySelectorAll('[data-act=chip-cat]').forEach(b => b.classList.toggle('on', b.dataset.v.toLowerCase() === catV));
+  const otraCat = f.querySelector('[data-otra-cat]');
+  if (otraCat) {
+    const suelta = !!f.dataset.otraCat || (catV && ![...f.querySelectorAll('[data-act=chip-cat]')].some(b => !b.parentElement.hidden && b.classList.contains('on')));
+    otraCat.hidden = !suelta; f.querySelectorAll('[data-act=chip-otra]').forEach(b => b.classList.toggle('on', suelta));
+  }
+  const cf = f.querySelector('[data-cuotas-fijo]'); if (cf) cf.hidden = !f.elements.conCuotas.checked;
   const b = f.querySelector('[data-bencina]'); if (b) b.hidden = !(tipo === 'gasto' && isBencina(f.categoria.value));
   const a = f.querySelector('[data-atajo]'); if (a) a.hidden = !f.comoAtajo.checked;
   const fc = f.querySelector('[data-fact]'); if (fc) fc.hidden = !(tipo === 'gasto' && f.querySelector('input[name=medio]:checked')?.value === 'credito');
@@ -1441,7 +1482,7 @@ function actualizarForm(f) {
     const n = parseMonto(f.elements.cuotas.value), monto = parseMonto(f.elements.monto.value), vc = parseMonto(f.elements.valorCuota.value);
     const info = f.querySelector('[data-cuotas-info]'), enCuotas = n > 1;
     f.elements.valorCuota.placeholder = enCuotas && monto ? fmtNum(Math.round(monto / n)) : 'Automático';
-    f.querySelector('[data-fact-lb]').textContent = enCuotas ? 'Mes de cobro de la primera cuota' : 'Mes de cobro';
+    f.querySelector('[data-fact-lb]').textContent = enCuotas ? 'Primera cuota en' : 'Se cobra en';
     info.hidden = !enCuotas;
     if (enCuotas) {
       const total = (vc || Math.round(monto / n)) * n, interes = vc && monto ? total - monto : 0;
@@ -1572,7 +1613,8 @@ document.addEventListener('click', async e => {
       case 'tab': S.view = el.dataset.v; renderMain(); window.scrollTo(0, 0); break;
       case 'elegir-tipo': { const f = el.closest('form'); elegirTipo(f, el.dataset.tipo); if (!('ontouchstart' in window)) f.elements.monto.focus(); break; }
       case 'cambiar-tipo': { const f = el.closest('form'); f.querySelector('[data-paso2]').hidden = true; f.querySelector('[data-paso1]').hidden = false; break; }
-      case 'chip-cat': { const f = el.closest('form'); f.elements.categoria.value = el.dataset.v; actualizarForm(f); break; }
+      case 'chip-cat': { const f = el.closest('form'); f.elements.categoria.value = el.dataset.v; delete f.dataset.otraCat; actualizarForm(f); break; }
+      case 'chip-otra': { const f = el.closest('form'); f.dataset.otraCat = '1'; f.elements.categoria.value = ''; actualizarForm(f); f.elements.categoria.focus(); break; }
       case 'chip-cuotas': { const f = el.closest('form'); f.elements.cuotas.value = el.dataset.n === '1' ? '' : el.dataset.n; f.elements.cuotasOtra.value = ''; actualizarForm(f); break; }
       case 'ir-pagos': S.view = 'pagos'; S.pagosVista = el.dataset.sub; renderMain(); window.scrollTo(0, 0); break;
       case 'mes': S.mes = shiftMes(S.mes, +el.dataset.d); renderMain(); break;
@@ -1602,7 +1644,7 @@ document.addEventListener('click', async e => {
       case 'usar': await usarAtajo(el.dataset.id); break;
       case 'cancelar-import': S.imp = null; S.view = 'pagos'; renderMain(); break;
       case 'cancelar-deuda': S.impDeuda = null; S.view = 'pagos'; S.pagosVista = 'yodebo'; renderMain(); break;
-      case 'nueva-deuda': abrirNuevaDeuda(); break;
+      case 'nueva-deuda': abrirNuevaDeuda(el.dataset.menu); break;
       case 'chip-cuotas-deuda': { const f = el.closest('form'); f.elements.cuotas.value = el.dataset.n; f.elements.cuotasOtra.value = ''; actualizarNuevaDeuda(f); break; }
       case 'editar-deuda': { const d = S.items.get(el.dataset.id); if (d) abrirDeuda(d); break; }
       case 'borrar-deuda': {
@@ -1617,7 +1659,7 @@ document.addEventListener('click', async e => {
       case 'nueva-tarjeta': abrirTarjetaForm(); break;
       case 'editar-tarjeta': abrirTarjetaForm(S.items.get(el.dataset.id)); break;
       case 'borrar-tarjeta': if (await confirmar('¿Eliminar tarjeta?', 'Sus compras y pagos se conservan, pero quedan como "Sin tarjeta asignada".', 'Eliminar', true)) { await delRec(el.dataset.id); renderMain(); } break;
-      case 'nuevo-pago': abrirPagoForm(); break;
+      case 'nuevo-pago': abrirPagoForm({ menu: el.dataset.menu }); break;
       case 'terminar-fijo': await terminarFijo(el.dataset.id); break;
       case 'nuevo-ingreso': abrirForm({ tipo: 'ingreso', mensual: true }); break;
       case 'editar-ingreso': { const g = S.items.get(el.dataset.id); if (g) abrirIngresoFijo(g); break; }
@@ -1739,6 +1781,8 @@ document.addEventListener('input', e => {
   if (e.target.name === 'cuotasOtra') { const v = parseMonto(e.target.value); e.target.value = v || ''; f.elements.cuotas.value = v > 1 ? v : ''; }
   if (['categoria', 'monto', 'cuotas', 'cuotasOtra', 'valorCuota'].includes(e.target.name)) actualizarForm(f);
 });
+
+addEventListener('input', e => { if (e.target.closest?.('.cifra')) ajustarMonto(e.target.form); });
 
 // ---------- Ventanas con teclado: Escape cierra y Tab no se sale de la ventana
 document.addEventListener('keydown', e => {
